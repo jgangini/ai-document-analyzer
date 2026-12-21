@@ -2,6 +2,7 @@ declare
  v_thread varchar2(32);
  v_chart_thread varchar2(32);
  v_answer_id varchar2(32);
+ v_sql_turn varchar2(32);
  v_reply clob;
  v_count number;
  v_board number;
@@ -22,6 +23,17 @@ begin
  expect(v_thread is not null and json_value(v_reply,'$.route')='sql','Missing native SQL conversation');
  expect(json_value(v_reply,'$.presentation')='pie','The initial circular chart was lost');
 
+ v_sql_turn:=json_value(v_reply,'$.turnId');
+ expect(v_sql_turn is not null,'Missing saved SQL turn ID');
+ v_reply:=inv_query_history.dashboard_answer(v_sql_turn);
+ expect(json_value(v_reply,'$.filters.metric')='sql_snapshot','Generated SQL must be a snapshot');
+ v_board:=json_value(inv_dashboards.create_dashboard('SQL snapshot test'),'$.id' returning number);
+ v_tile:=json_value(inv_dashboards.pin_tile(v_board,'Counts','bar',v_reply,'ADMIN'),'$.id' returning number);
+ inv_dashboards.refresh_tile(v_board,v_tile);
+ v_reply:=inv_dashboards.read_dashboard(v_board);
+ expect(json_exists(v_reply,'$.tiles[0].result.rows[0]'),'Refresh lost SQL snapshot');
+ inv_dashboards.delete_dashboard(v_board);
+
  -- Insert saved dashboard results directly. The chat must neither restore them
  -- as agent replies nor include them in future prompts.
  v_answer_id:=rawtohex(sys_guid());
@@ -36,6 +48,7 @@ begin
  sys.proof_session.use_session('LOCAL_A','902');
  v_reply:=inv_query_history.restore(v_thread);
  expect(json_value(v_reply,'$.conversationId')=v_thread,'Conversation was lost after signing in again');
+ expect(json_value(v_reply,'$.turns[0].result.turnId')=v_sql_turn,'Wrong restored turn ID');
  expect(json_value(v_reply,'$.turns[0].result.metric')='sql' and not json_exists(v_reply,'$.turns[1]'),
         'Unsupported saved results appeared in chat');
  v_reply:=inv_query_history.dashboard_answer(v_answer_id);

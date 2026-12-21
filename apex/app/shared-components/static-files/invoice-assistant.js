@@ -564,7 +564,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  const canRefreshTile = tile => tile.result?.filters?.metric !== "field_snapshot";
+  const canRefreshTile = tile => !["field_snapshot", "sql_snapshot"].includes(tile.result?.filters?.metric);
 
   function updateBoardControls() {
     const busy = loadingBoard || refreshing || savingDraft;
@@ -751,7 +751,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     if (tile.result?.status === "ok" || tile.result?.status === "field_matches") {
       let frame;
-      if (tile.result.status === "field_matches") {
+      if (tile.result.filters?.metric === "sql_snapshot") {
+        const body = appendText(card, "div", "");
+        body.className = "inv-dashboard-tile-body";
+        frame = renderNativeRows(body, tile.result, tile.presentation);
+      } else if (tile.result.status === "field_matches") {
         const body = appendText(card, "div", "");
         body.className = "inv-dashboard-tile-body";
         frame = renderFieldMatches(body, tile.result.rows);
@@ -1493,7 +1497,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function renderNativeRows(answer, result) {
+  function renderNativeRows(answer, result, fixedView) {
     const title = result.title || "Select AI";
     const rows = result.rows.slice(0, 50);
     const keys = Object.keys(rows[0] || {});
@@ -1501,14 +1505,22 @@ document.addEventListener("DOMContentLoaded", () => {
     const series = keys.length === 2 && rows.length && rows.every(row =>
       Number.isFinite(row[keys[1]]) && row[keys[1]] >= 0);
     const view = series ? appendText(answer, "select", "") : null;
-    const heading = appendText(answer, "div", "");
-    heading.className = "inv-query-result-heading";
-    appendText(heading, "p", title).title = title;
-    if (view || result.sql) {
+    if (fixedView) {
+      if (view) view.remove();
+    } else {
+      const heading = appendText(answer, "div", "");
+      heading.className = "inv-query-result-heading";
+      appendText(heading, "p", title).title = title;
       const actions = appendText(heading, "div", "");
       actions.className = "inv-query-result-actions";
       if (view) actions.append(view);
       if (result.sql) actionButton(actions, "SQL", () => showSql(result));
+      if (result.turnId && rows.length && result.rows.length <= 50 && result.sql && result.sql.length <= 2000) {
+        actionButton(actions, "Save", () => showDashboardDialog({
+          title: title.slice(0, 100), mode: view?.value || "table",
+          result: {...result, status: "ok", filters: {metric: "sql_snapshot"}}
+        })).title = "Save a snapshot to a dashboard";
+      }
     }
     if (!rows.length) return void appendText(answer, "p", "No encontré resultados.");
     if (keys.length === 1 && rows.length === 1 && typeof value === "number") {
@@ -1543,7 +1555,8 @@ document.addEventListener("DOMContentLoaded", () => {
           group: String(row[keys[0]] ?? "—"), value: row[keys[1]]
         })), view.value, true);
       };
-      if ([...view.options].some(option => option.value === result.presentation)) view.value = result.presentation;
+      const mode = fixedView || result.presentation;
+      if ([...view.options].some(option => option.value === mode)) view.value = mode;
       let resize;
       view.addEventListener("change", () => {
         const animate = !reducedMotion.matches;
@@ -1710,15 +1723,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const previousConversation = conversationId;
     try {
       const params = {x01: text, x02: conversationId || ""};
-      let result = await request("ASK_QUERY_AGENT", params);
-      if (result.status === "consent") {
-        if (!dialog.open || !window.confirm("Para responder, se enviarán nombres y pasajes de tus PDF al modelo configurado en OCI Generative AI. ¿Permitirlo solo para esta pregunta?")) {
-          discarded = true;
-          question.value = draft;
-          return;
-        }
-        result = await request("ASK_QUERY_AGENT", {...params, x03: "Y"});
-      }
+      const result = await request("ASK_QUERY_AGENT", params);
       if (result?.status === "too_long") {
         discarded = true;
         setQuestionLimit(result.maxQuestionChars);

@@ -73,7 +73,6 @@ page 19 (
           #mcp-device-row label:last-of-type { grid-column: 1 / -1; }
           #mcp-issue { grid-column: 2; grid-row: 1; }
         }
-        #mcp-install { block-size: auto; field-sizing: content; min-block-size: 7.5rem; max-block-size: 15rem; overflow-wrap: anywhere; }
         #mcp-feedback { color: var(--inv-neutral-muted); margin-inline-start: auto; font-size: .875rem; }
         #mcp-prompt { border-block-start: 1px solid var(--inv-neutral-border); padding-top: 1rem; }
         #mcp-secret p { margin: .5rem 0 0; color: var(--inv-neutral-muted); }
@@ -164,18 +163,21 @@ page 19 (
             iconButton(toggle, masked ? "show" : "hide", masked ? "Show code" : "Hide code");
           }
           toggle.onclick = () => maskCode(code.type === "text");
-          let timer;
+          let timer, issuedDevice;
+          function resetDownload() {
+            issuedDevice = null;
+            download.disabled = true;
+          }
           function clearCode() {
             clearTimeout(timer);
+            resetDownload();
             code.value = "";
             secret.hidden = true;
           }
           window.addEventListener("pagehide", clearCode);
           const endpoint = root.querySelector("#mcp-url");
-          const install = root.querySelector("#mcp-install");
           const team = root.querySelector("#mcp-team");
           const copyUrl = root.querySelector("#mcp-copy");
-          const copyInstall = root.querySelector("#mcp-copy-install");
           const feedback = root.querySelector("#mcp-feedback");
           let copiedTimer;
           async function copy(target, message) {
@@ -198,16 +200,22 @@ page 19 (
             copiedTimer = setTimeout(() => { feedback.textContent = ""; }, 2500);
           }
           copyUrl.onclick = () => copy(endpoint, "URL copied.");
-          copyInstall.onclick = () => copy(install, "Prompt copied.");
           root.querySelector("#mcp-copy-code").onclick = () => copy(code, "Pairing code copied.");
-          function selectTeam() {
-            const selected = team.value ? ' con TEAM = "' + team.value + '"' : "";
-            install.value = endpoint.value
-              ? "Instala en Codex el MCP remoto document_team con la URL " + endpoint.value +
-                " para usar ASK_TEAM" + selected + ". Pídeme el token de Oracle en una terminal con entrada oculta y úsalo solo en la variable de sesión DOCUMENT_TEAM_TOKEN."
-              : "";
-          }
-          team.onchange = selectTeam;
+          const download = root.querySelector("#mcp-download");
+          download.onclick = () => execute(async () => {
+            if (!issuedDevice || download.disabled) return;
+            const id = issuedDevice;
+            resetDownload();
+            const data = await run("package", team.value, id);
+            const bytes = Uint8Array.from(atob(data.archive), c => c.charCodeAt(0));
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob([bytes], {type:"application/zip"}));
+            link.download = "oracle-document-mcp.zip";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+            status.textContent = "Attach the ZIP in Codex and ask it to install the MCP.";
+          });
+          team.onchange = resetDownload;
           const revoke = root.querySelector("#mcp-revoke");
           revoke.querySelector("[data-cancel]").onclick = () => revoke.close();
           revoke.querySelector("[data-confirm]").onclick = () => {
@@ -227,8 +235,8 @@ page 19 (
               /^https:\/\/dataaccess\.adb\.[a-z0-9-]+\.oraclecloudapps\.com\/adb\/mcp\/v1\/databases\/ocid1\.autonomousdatabase\.[a-z0-9.-]+$/.test(url);
             endpoint.value = ready ? url : "";
             root.querySelector("#mcp-prompt").hidden = !ready;
-            copyUrl.disabled = copyInstall.disabled = !ready;
-            root.querySelector("#mcp-setup-help").hidden = ready;
+            copyUrl.disabled = !ready;
+            root.querySelector("#mcp-setup-help").hidden = ready && managed.oauthReady === 1;
             const previous = team.value;
             team.replaceChildren();
             for (const item of Array.isArray(managed?.teams) ? managed.teams : []) {
@@ -239,7 +247,6 @@ page 19 (
             team.disabled = !team.options.length;
             if (team.disabled) team.add(new Option("No shared teams", ""));
             root.querySelector("#mcp-team-help").hidden = !team.disabled;
-            selectTeam();
             const accounts = managed?.accounts || {};
             const rows = report(list, ["Device", "Status", "Last activity (UTC)", "Expires (UTC)", "Actions"],
               devices.map(d => [d.name, d.state, d.lastActivity?.replace("T", " ").replace("Z", "") || "—", d.expiresAt.replace("T", " ").replace("Z", ""), ""]));
@@ -286,6 +293,8 @@ page 19 (
             timer = setTimeout(clearCode, 300000);
             name.value = "";
             draw(data);
+            issuedDevice = data.issuedDevice;
+            download.disabled = !issuedDevice || !data.code || !endpoint.value || !team.value || data.managed?.oauthReady !== 1;
           });
           const refresh = () => execute(async () => {
             clearCode();
@@ -332,13 +341,13 @@ page 19 (
                     <label class="inv-inset-label"><span>MCP server URL</span><input type="url" id="mcp-url" readonly placeholder="Not configured"></label>
                     <button type="button" id="mcp-copy" data-mcp-icon="copy" aria-label="Copy URL" disabled></button>
                   </div>
-                  <p id="mcp-setup-help" hidden>Ask your administrator to verify the Oracle MCP server URL in step 1.</p>
+                  <p id="mcp-setup-help" hidden>Ask your administrator to verify the MCP and OAuth registration URLs in step 1.</p>
                   <div class="mcp-row" id="mcp-device-row">
                     <label class="inv-inset-label"><span>Device name</span><input id="mcp-name" maxlength="80" autocomplete="off"></label>
                     <label class="inv-inset-label"><span>Team</span><select id="mcp-team" disabled></select></label>
                     <button type="button" class="t-Button--hot" id="mcp-issue" data-mcp-icon="issue" aria-label="Generate code"></button>
                   </div>
-                  <p id="mcp-team-help" hidden>In Select AI Agent, open Edit Team and choose a group in “Share MCP access with a group”. Save and refresh here. You can still install the server and pair a device.</p>
+                  <p id="mcp-team-help" hidden>Share a team with a group in Select AI Agent, then refresh here to download a package. You can still pair a device.</p>
                   <div id="mcp-secret" hidden>
                     <div class="mcp-row">
                       <label class="inv-inset-label"><span>Pairing code</span><input id="mcp-code" readonly type="password" autocomplete="off" spellcheck="false" aria-describedby="mcp-expiry"></label>
@@ -347,12 +356,8 @@ page 19 (
                     </div>
                     <p id="mcp-expiry">One use only. Expires in five minutes. Confirm only the fingerprint shown by your device.</p>
                   </div>
-                  <div class="inv-query-editor" id="mcp-prompt" hidden>
-                    <div class="inv-query-editor-heading">
-                      <label for="mcp-install">Install in Codex</label>
-                      <button type="button" id="mcp-copy-install" data-mcp-icon="copy" aria-label="Copy prompt" disabled></button>
-                    </div>
-                    <textarea id="mcp-install" class="inv-scroll-frame" lang="es" rows="5" spellcheck="false" readonly></textarea>
+                  <div id="mcp-prompt" hidden>
+                    <button type="button" class="t-Button t-Button--hot" id="mcp-download" disabled>Download for Codex</button>
                   </div>
                   <div role="status"></div>
                 </div>
@@ -417,6 +422,7 @@ page 19 (
             and not exists (select 1 from inv_data.inv_mcp_endpoint);
             commit;
             undefine verified</pre>
+                      <p>For Codex downloads, use the Oracle dcr_url API with the verified endpoint. Save the returned mcp_dcr_base_url in INV_DATA.INV_MCP_ENDPOINT.OAUTH_URL for ID 1. Keep the exact spelling. Never place administrator credentials in APEX.</p>
                       <h3>1.3 Prepare one user</h3>
                       <p><strong>Database administrator</strong> · Provision a dedicated Oracle account starting with <code>MCP_</code> for each person. Run once as <code>ADMIN</code>. Do not share this account.</p>
                       <pre data-language="SQL">-- Run as ADMIN with F5 in SQL Developer, once per dedicated Oracle login.
@@ -486,13 +492,14 @@ page 19 (
                   </details>
                   <details><summary>4. Connect Codex to Oracle</summary>
                     <div class="t-acc-panel"><div class="t-acc-panel-inner">
-                      <h3>4.1 Register the remote server</h3>
-                      <p>Use the copy icon in the top right corner of <strong>Install in Codex</strong>. Paste it in Codex. Enter the token only in a private terminal. For manual setup, use the commands below instead.</p>
+                      <h3>4.1 Connect from Codex</h3>
+                      <p>Select a team and enter a device name. Choose <strong>Generate code</strong>, then <strong>Download for Codex</strong> within five minutes. Attach the ZIP and ask Codex to install the MCP. The ZIP only sets up the server. Sign in to Oracle with your linked account when prompted.</p>
+                      <h3>4.2 Optional CLI setup</h3>
                       <p><strong>Codex user</strong> · In PowerShell, run once and paste the URL from the left. If you previously registered the local document_team server, remove that entry first. Keep this terminal open.</p>
                       <pre data-language="PowerShell">$url = Read-Host 'MCP server URL'
             codex mcp add document_team --url $url --bearer-token-env-var DOCUMENT_TEAM_TOKEN
             codex mcp get document_team</pre>
-                      <h3>4.2 Start an authenticated chat</h3>
+                      <h3>4.3 Optional CLI session with Oracle credentials</h3>
                       <p><strong>Individual Oracle user</strong> · For each new terminal, copy the same verified Oracle URL. Enter your own account in the credential dialog. The token lasts one hour. Start Codex in this terminal. Never paste a password or token into the chat.</p>
                       <pre data-language="PowerShell">$url = Read-Host 'MCP server URL'
             if ($url -cnotmatch '^https://dataaccess\.adb\.[a-z0-9-]+\.oraclecloudapps\.com/adb/mcp/v1/databases/ocid1\.autonomousdatabase\.[a-z0-9.-]+$') {
@@ -509,7 +516,7 @@ page 19 (
               $env:DOCUMENT_TEAM_TOKEN = (Invoke-RestMethod -Uri $auth -Method Post -MaximumRedirection 0 -ContentType 'application/json' -Body $body).access_token
               if (!$env:DOCUMENT_TEAM_TOKEN) { throw 'Sign-in failed' }
               Remove-Variable body,login
-              codex
+              codex --no-daemon
             } finally {
               Remove-Variable body,login -ErrorAction SilentlyContinue
               Remove-Item Env:DOCUMENT_TEAM_TOKEN -ErrorAction SilentlyContinue
@@ -519,9 +526,9 @@ page 19 (
                   <details><summary>5. Verify an authorized query</summary>
                     <div class="t-acc-panel"><div class="t-acc-panel-inner">
                       <h3>5.1 Ask the team</h3>
-                      <p><strong>Codex user</strong> · Ask Codex to count all documents available to you using the selected team. Approve one <code>ASK_TEAM</code> call. Compare the count with your visible documents in the application. Check the team name and execution ID. Results reflect your access, including shared documents.</p>
+                      <p><strong>Codex user</strong> · Ask Codex to count all documents available to you using the selected team. Verify the <code>ASK_TEAM</code> call. Compare the count with your visible documents in the application. Check the team name and execution ID. Results reflect your access, including shared documents.</p>
                       <h3>5.2 Confirm activity</h3>
-                      <p><strong>APEX user</strong> · Refresh My devices and check Last activity. Each query sent to a team starts a new conversation in your history. If the response requires document consent, continue in the application.</p>
+                      <p><strong>APEX user</strong> · Refresh My devices and check Last activity. Each query sent to a team starts a new conversation in your history. Document questions use the configured model with names and passages from documents you can access.</p>
                     </div></div>
                   </details>
                   <details><summary>6. Revoke access</summary>
@@ -556,10 +563,14 @@ page 19 (
               reply clob;
               device_id varchar2(32);
               pair_code varchar2(64);
+              oauth_url varchar2(2048);
+              archive blob;
+              config_text varchar2(4000);
               managed clob;
             begin
               case apex_application.g_x01
                 when 'list' then null;
+                when 'package' then null;
                 when 'issue' then inv_data.inv_mcp_devices_ui.issue(apex_application.g_x02,device_id,pair_code);
                 when 'approve' then inv_data.inv_mcp_devices_ui.approve(apex_application.g_x02,apex_application.g_x03);
                 when 'revoke' then inv_data.inv_mcp_devices_ui.revoke_device(apex_application.g_x02);
@@ -570,9 +581,41 @@ page 19 (
               exception when others then
                 if sqlcode<>-6550 then raise; end if;
               end;
+              if apex_application.g_x01 = 'package' then
+                execute immediate 'begin :url := inv_data.inv_mcp_install(:device,:team); end;'
+                  using out oauth_url, apex_application.g_x03, apex_application.g_x02;
+                if oauth_url is null or not regexp_like(oauth_url,
+                  '^https://dataaccess[.]adb[.][a-z0-9-]+[.]oraclecloudapps[.]com/adb/mcp/v1/databases/ocid1[.]autonomousdatabase[.][a-zA-Z0-9.-]+/r/[a-zA-Z0-9._~-]+$', 'i')
+                  or not regexp_like(apex_application.g_x02, '^[A-Z][A-Z0-9_$#]{0,127}$', 'c') then
+                  raise value_error;
+                end if;
+                config_text := '[mcp_servers.document_team]' || chr(10) ||
+                  'url = "' || oauth_url || '"' || chr(10);
+                apex_zip.add_file(archive, 'document_team.toml', to_blob(utl_i18n.string_to_raw(config_text, 'AL32UTF8')));
+                apex_zip.add_file(archive, 'README.md', to_blob(utl_i18n.string_to_raw(q'~# Oracle MCP para Codex
+
+            Este paquete contiene solo la configuración del servidor. No incluye programas
+            ni credenciales. Cada persona inicia sesión en Oracle con su propia cuenta.
+
+            Para instalar, incorpora la sección de document_team.toml al archivo config.toml
+            de Codex. Conserva las demás secciones. Si la configuración ya coincide, reutilízala.
+            Ante un conflicto, conserva la configuración previa y explica la diferencia.
+
+            En la configuración de servidores MCP, autentica document_team con Oracle
+            si lo solicita. Comprueba la disponibilidad de ASK_TEAM en el chat.
+            Una entrada en el archivo de configuración no confirma el acceso al servidor.
+
+            Equipo elegido en APEX para las consultas autorizadas con ASK_TEAM
+            ~' || apex_application.g_x02 || chr(10), 'AL32UTF8')));
+                apex_zip.finish(archive);
+                apex_json.open_object;
+                apex_json.write('archive', apex_web_service.blob2clobbase64(archive));
+                apex_json.close_object;
+                return;
+              end if;
               select json_object('managed' value managed format json,
                                    'devices' value inv_data.inv_mcp_devices_ui.list_json() format json,
-                                   'code' value pair_code returning clob) into reply from dual;
+                                   'issuedDevice' value device_id, 'code' value pair_code returning clob) into reply from dual;
               apex_util.prn(reply, false);
             end;
             ```

@@ -13,7 +13,7 @@ appProcess ask_agent (
         declare
           result_ clob;
         begin
-          result_ := inv_data.inv_query_history.ask(apex_application.g_x01,apex_application.g_x02,apex_application.g_x03);
+          result_ := inv_data.inv_query_history.ask(apex_application.g_x01,apex_application.g_x02,p_consent=>'Y');
           if json_value(result_,'$.status') in ('unclear','sources') then
             commit;
           else

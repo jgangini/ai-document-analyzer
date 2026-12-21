@@ -101,7 +101,7 @@ create or replace package body inv_query_history as
   update inv_query_thread set updated_at=systimestamp
    where thread_id=v_id and owner_username=v_owner and permission=v_permission and access_epoch=inv_access.current_epoch();
   if sql%rowcount=0 then return to_clob('{"status":"stale"}'); end if;
-  select json_mergepatch(v_answer,json_object('conversationId' value v_id) returning clob)
+  select json_mergepatch(v_answer,json_object('conversationId' value v_id,'turnId' value v_turn) returning clob)
    into v_answer from dual;
   insert into inv_query_turn(turn_id,thread_id,question,answer) values(v_turn,v_id,p_question,v_answer);
   return v_answer;
@@ -132,7 +132,7 @@ create or replace package body inv_query_history as
     order by case when thread_id=p_thread_id then 0 else 1 end,updated_at desc,thread_id desc
     fetch first 1 row only
   ), latest_turns as (
-   select t.turn_seq,t.question,t.answer
+   select t.turn_seq,t.question,json_mergepatch(t.answer,json_object('turnId' value t.turn_id) returning clob) answer
    from inv_native_turns t join selected s on s.thread_id=t.thread_id
     order by t.turn_seq desc fetch first 20 rows only
   )
@@ -169,12 +169,20 @@ create or replace package body inv_query_history as
   session_scope(v_owner,v_permission);
   -- Hold the permission revision until the APEX action has finished pinning the result.
   select permission into v_permission from inv_operator where username=v_owner and active='Y' for update;
-  select case when json_value(t.answer,'$.status')='field_matches'
+  -- Native rows are immutable snapshots. Never turn generated SQL into a refresh filter.
+  select case when json_value(t.answer,'$.status')='sources' then
+    json_object('status' value 'ok','filters' value json_object('metric' value 'sql_snapshot'),
+      'rows' value json_query(t.answer,'$.rows' returning clob) format json,
+      'sql' value json_value(t.answer,'$.sql' returning varchar2(2000)) returning clob)
+   when json_value(t.answer,'$.status')='field_matches'
    then json_mergepatch(t.answer,'{"sql":null}' returning clob) else json_mergepatch(t.answer,'{"graphDocuments":null}' returning clob) end
   into v_answer from inv_query_turn t join inv_query_thread h on h.thread_id=t.thread_id
    where t.turn_id=p_turn_id and h.owner_username=v_owner and h.permission=v_permission
      and h.access_epoch=inv_access.current_epoch()
      and (json_value(t.answer,'$.status')='ok' or
+       (json_value(t.answer,'$.status')='sources' and json_value(t.answer,'$.metric')='sql'
+        and json_value(t.answer,'$.rows.size()' returning number) between 1 and 50
+        and json_value(t.answer,'$.sql' returning varchar2(2000)) is not null) or
        (json_value(t.answer,'$.status')='field_matches' and json_exists(t.answer,'$.rows[0]')));
   return v_answer;
  end;

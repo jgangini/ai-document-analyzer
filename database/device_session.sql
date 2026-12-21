@@ -70,6 +70,57 @@ exception when others then
  raise_application_error(-20051,'Pairing failed. Check the code or revoke the previous device.');
 end;
 /
+-- The DBA saves the HTTPS URL shown under Tool configuration after enabling MCP.
+-- Do not cache an access token or claim that the service is reachable.
+create table if not exists inv_data.inv_mcp_endpoint (
+ id number primary key check(id=1),
+ server_url varchar2(1024) not null
+)
+/
+begin
+ -- Oracle supplies the exact registration URL. Do not infer its random suffix.
+ execute immediate 'alter table inv_data.inv_mcp_endpoint add (oauth_url varchar2(2048))';
+exception when others then
+ if sqlcode<>-1430 then raise; end if;
+end;
+/
+-- Consume the issuance on download. The configuration itself grants no access.
+create table if not exists inv_data.inv_mcp_installation (
+ device_id varchar2(32) primary key references inv_data.inv_mcp_devices(device_id) on delete cascade,
+ team_name varchar2(128) not null,
+ grant_id raw(16) not null,
+ ticket_hash raw(32) unique not null,
+ used_at timestamp with time zone
+)
+/
+create or replace function inv_data.inv_mcp_install(p_device_id varchar2,p_team varchar2)
+ return varchar2 authid definer as
+ v_url inv_mcp_endpoint.oauth_url%type;
+ v_owner varchar2(255):=upper(sys_context('APEX$SESSION','APP_USER'));
+begin
+ inv_ui.require_permission('REVIEW');
+ if sys_context('APEX$SESSION','APP_SESSION') is null then
+  raise_application_error(-20003,'Sign in to manage devices.');
+ end if;
+ select oauth_url into v_url from inv_mcp_endpoint
+  where id=1 and lower(substr(oauth_url,1,length(server_url)))=lower(server_url)
+    and regexp_like(substr(oauth_url,length(server_url)+1),'^/r/[A-Za-z0-9._~-]+$','c');
+ insert into inv_mcp_installation(device_id,team_name,grant_id,ticket_hash,used_at)
+  select d.device_id,t.agent_team_name,t.grant_id,standard_hash(d.device_id,'SHA256'),systimestamp
+    from inv_mcp_devices d cross join inv_mcp_available_teams t
+   where d.device_id=p_device_id and d.owner_username=v_owner
+     and d.apex_user_id=apex_util.get_user_id(v_owner) and d.revoked_at is null
+     and d.issued_at>systimestamp-interval '5' minute and t.agent_team_name=p_team;
+ if sql%rowcount<>1 then raise_application_error(-20052,'Generate a new code.'); end if;
+ return v_url;
+exception when no_data_found then
+ raise_application_error(-20052,'Check the Oracle OAuth registration URL.');
+when dup_val_on_index then
+ raise_application_error(-20052,'Generate a new code.');
+end;
+/
+grant execute on inv_data.inv_mcp_install to inv_apex
+/
 create or replace function inv_data.inv_mcp_dispatch(
  p_token varchar2,p_login varchar2,p_uid number,p_question varchar2,p_thread varchar2,p_team varchar2
 ) return clob authid definer
@@ -130,12 +181,27 @@ begin
    into v_answer from inv_mcp_available_teams;
  else
   v_grant:=team_grant();
-  if p_thread is null then
-   v_thread:=inv_query_history.create_thread('Consulta de equipo',p_team);
+  -- Intercept activations before creating a thread or invoking the agent.
+  if instr(p_question,'CODEX_ACTIVATE:')=1 then
+   if p_login is null or not regexp_like(p_question,'^CODEX_ACTIVATE:[0-9A-F]{64}$','c') then
+    raise_application_error(-20052,'Device access denied.');
+   end if;
+   update inv_mcp_installation i set used_at=systimestamp
+    where i.ticket_hash=standard_hash(substr(p_question,length('CODEX_ACTIVATE:')+1),'SHA256')
+      and i.team_name=p_team and i.grant_id=v_grant and i.used_at is null
+      and exists (select 1 from inv_mcp_devices d where d.device_id=i.device_id
+                   and d.owner_username=v_user and d.apex_user_id=v_id and d.revoked_at is null
+                   and d.issued_at>systimestamp-interval '5' minute);
+   if sql%rowcount<>1 then raise_application_error(-20052,'Device access denied.'); end if;
+   select json_object('status' value 'activated','team' value p_team returning clob) into v_answer from dual;
   else
-   v_thread:=p_thread;
+   if p_thread is null then
+    v_thread:=inv_query_history.create_thread('Consulta de equipo',p_team);
+   else
+    v_thread:=p_thread;
+   end if;
+   v_answer:=inv_query_history.ask(p_question,v_thread,p_consent=>'Y',p_mcp_grant=>v_grant);
   end if;
-  v_answer:=inv_query_history.ask(p_question,v_thread,'N',v_grant);
  end if;
  verify_device;
  update inv_mcp_devices set last_activity_at=systimestamp
@@ -180,13 +246,6 @@ exception when others then
 end;
 /
 
--- The DBA saves the HTTPS URL shown under Tool configuration after enabling MCP.
--- Do not cache an access token or claim that the service is reachable.
-create table if not exists inv_data.inv_mcp_endpoint (
- id number primary key check(id=1),
- server_url varchar2(1024) not null
-)
-/
 create or replace function inv_data.inv_mcp_info return clob authid definer as
  v_info clob;
  v_owner varchar2(255):=upper(sys_context('APEX$SESSION','APP_USER'));
@@ -197,6 +256,9 @@ begin
  end if;
  select json_object(
    'url' value (select server_url from inv_mcp_endpoint where id=1),
+   'oauthReady' value (select count(*) from inv_mcp_endpoint where id=1 and
+     lower(substr(oauth_url,1,length(server_url)))=lower(server_url)
+     and regexp_like(substr(oauth_url,length(server_url)+1),'^/r/[A-Za-z0-9._~-]+$','c')),
    'teams' value coalesce((select json_arrayagg(agent_team_name order by agent_team_name returning clob)
      from inv_mcp_available_teams),to_clob('[]')) format json,
    'accounts' value (select json_objectagg(m.device_id value m.db_username returning clob)

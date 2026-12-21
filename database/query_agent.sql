@@ -738,6 +738,11 @@ create or replace package body inv_dashboards as
    if nvl(json_value(v_filters,'$.metric'),'missing') not in ('field_search','metadata','top_invoice') then
     v_filters:='{"metric":"field_snapshot"}';
    end if;
+  elsif json_value(v_filters,'$.metric')='sql_snapshot' then
+   if not json_exists(v_rows,'$[0]') or json_exists(v_rows,'$[50]') then
+    raise_application_error(-20052,'Choose a result with 1 to 50 rows.');
+   end if;
+   v_filters:='{"metric":"sql_snapshot"}';
   else
    v_filters:=inv_query.normalize_filters(v_filters);
   end if;
@@ -782,7 +787,7 @@ create or replace package body inv_dashboards as
   select permission into v_permission from inv_operator where username=v_actor;
   select filters into v_filters from inv_dashboard_tile where dashboard_id=p_dashboard_id and tile_id=p_tile_id
    and (captured_permission='REVIEW' or v_permission='ADMIN');
-  if json_value(v_filters,'$.metric')='field_snapshot' then return; end if;
+  if json_value(v_filters,'$.metric') in ('field_snapshot','sql_snapshot') then return; end if;
   snapshot_data(inv_query.run_filters(v_filters),v_rows,v_query_sql);
   merge into inv_dashboard_tile_snapshot s using dual on (s.tile_id=p_tile_id)
    when matched then update set s.permission=v_permission,s.result_rows=v_rows,s.query_sql=v_query_sql,s.access_epoch=inv_access.current_epoch(),

@@ -125,6 +125,21 @@ class DeploymentTests(unittest.TestCase):
         for profile in ("INV_NATIVE_EMBED", "INV_NATIVE_RAG"):
             self.assertIn(f"configure('{profile}');", rag)
 
+    def test_graph_read_uses_private_rows_and_rechecks_scope_after_inference(self):
+        sql = (preflight.ROOT / "database/native_rag.sql").read_text(encoding="utf8").lower()
+        graph = sql.split("function graph_answer(")[-1].split("end;")[0]
+        self.assertIn("pragma autonomous_transaction", graph)
+        self.assertIn("set transaction isolation level read committed;", graph)
+        self.assertNotIn("commit;", graph)
+        before, after = graph.split("dbms_cloud_ai_agent.rag_tool(")
+        self.assertIn("authorize;", before)
+        self.assertIn("graph_key:=rawtohex(sys_guid());", before)
+        self.assertIn("stage(p_pages);", before)
+        success, failure = after.split("exception when others then")
+        self.assertLess(success.index("if active_key() is null"), success.index("graph_key:=null;"))
+        self.assertLess(success.index("rollback;"), success.index("return result_;"))
+        self.assertIn("graph_key:=null; rollback; raise;", failure)
+
     def test_vector_guide_contains_the_installer_and_policy(self):
         root = preflight.ROOT
         page = (root / "apex/app/pages/p00016-select-ai-rag.apx").read_text(encoding="utf8")
@@ -523,6 +538,22 @@ class DeploymentTests(unittest.TestCase):
         ])
         self.assertIn("'function' value 'INV_DATA.INV_ASK_TEAM'", register)
         self.assertIn("inv_data.inv_mcp_pair", pair.lower())
+
+    def test_mcp_and_apex_use_document_policy_at_the_server_boundary(self):
+        root = preflight.ROOT
+        apex = (root / "apex/app/shared-components/app-processes.apx").read_text("utf8")
+        export = (root / "apex/f100.sql").read_text("utf8").replace("''", "'")
+        for source in (apex, export):
+            self.assertIn("inv_query_history.ask(apex_application.g_x01,apex_application.g_x02,p_consent=>'Y')", source)
+        cursor = Mock()
+        post_apply.execute_script(cursor, "device_session")
+        dispatch, = [call.args[0] for call in cursor.execute.call_args_list
+                     if "create or replace function inv_data.inv_mcp_dispatch(" in call.args[0]]
+        query = "inv_query_history.ask(p_question,v_thread,p_consent=>'Y',p_mcp_grant=>v_grant)"
+        self.assertIn(query, dispatch)
+        before, after = dispatch.split(query)
+        self.assertIn("v_grant:=team_grant()", before)
+        self.assertIn("verify_device;", after)
 
     def test_mcp_dispatch_keeps_its_plsql_terminator(self):
         cursor = Mock()

@@ -1390,16 +1390,16 @@ class ApexControlsTest(unittest.TestCase):
               };
             """,
             "19": """
-              const managed={teams:["TEST_TEAM","OTHER_TEAM"],url:"https://dataaccess.adb.us-ashburn-1.oraclecloudapps.com/adb/mcp/v1/databases/ocid1.autonomousdatabase.oc1.iad.example",accounts:{abc:"MCP_TEST"}};
+              const managed={oauthReady:1,teams:["TEST_TEAM","OTHER_TEAM"],url:"https://dataaccess.adb.us-ashburn-1.oraclecloudapps.com/adb/mcp/v1/databases/ocid1.autonomousdatabase.oc1.iad.example",accounts:{abc:"MCP_TEST"}};
               answer = {devices:[],managed};
               check = async () => {
-                const guide=get("#inv-query-steps"), setup=get("textarea#mcp-install"), copySetup=get("#mcp-copy-install");
+                const guide=get("#inv-query-steps"), download=get("#mcp-download");
                 expect(guide.querySelectorAll("details").length===6 && !guide.querySelector("details[open]") &&
                   !get("#mcp-ask") && !guide.textContent.includes("Ask in Codex") && !get("#mcp-tool") &&
                   !guide.querySelector(".inv-check-run") && !get("#inv-guide-search"), "six MCP steps without a second prompt");
                 const team=get("select#mcp-team");
                 expect(!team.disabled && [...team.options].map(o=>o.value).join()===managed.teams.join() &&
-                  team.value==="TEST_TEAM" && setup.value.includes('TEAM = "TEST_TEAM"') &&
+                  team.value==="TEST_TEAM" && download.disabled &&
                   get("#mcp-url").value===managed.url && !get("#mcp-copy").disabled &&
                   guide.textContent.includes("INV_DATA.INV_ASK_TEAM") &&
                   guide.textContent.includes("--bearer-token-env-var") && !guide.textContent.includes("server.py"),
@@ -1407,9 +1407,9 @@ class ApexControlsTest(unittest.TestCase):
                 get("#inv-toggle-steps").click();
                 expect(guide.querySelectorAll("details[open]").length===6,"expand MCP instructions");
                 expect(["team","url","name","code"].every(id=>get("#mcp-"+id).closest(".inv-inset-label")) &&
-                  get("#mcp-name").closest("label").nextElementSibling.contains(team) && setup.readOnly &&
-                  setup.closest(".inv-query-editor").querySelector(".inv-query-editor-heading").contains(copySetup),
-                  "standard MCP fields and prompt editor");
+                  get("#mcp-name").closest("label").nextElementSibling.contains(team) &&
+                  !get("#mcp-install") && !get("#mcp-copy-install") && !get("#mcp-prompt p"),
+                  "MCP setup has only the download control");
                 function icon(id,label,field) {
                   const b=get("#mcp-"+id), r=b.getBoundingClientRect();
                   expect(b.ariaLabel===label && b.title===label && b.querySelector("svg[aria-hidden=true]") &&
@@ -1419,11 +1419,9 @@ class ApexControlsTest(unittest.TestCase):
                 }
                 icon("copy","Copy URL","url");
                 icon("issue","Generate code","name");
-                icon("copy-install","Copy prompt");
                 team.value="OTHER_TEAM";
                 team.dispatchEvent(new Event("change"));
-                expect(get("#mcp-url").value===managed.url && setup.value.includes("ASK_TEAM") &&
-                  setup.value.includes('TEAM = "OTHER_TEAM"') && !setup.value.includes("TEST_TEAM"),
+                expect(get("#mcp-url").value===managed.url && download.disabled,
                   "team selected for installation without changing the URL");
                 const devices=get("#mcp-devices-panel");
                 expect(!get("#mcp-devices-minimize") && !get("#mcp-devices-restore") &&
@@ -1451,7 +1449,7 @@ class ApexControlsTest(unittest.TestCase):
                   !get("#mcp-settings").textContent.includes("Loading"), "busy state without the loading label");
                 await tick();
                 get("#mcp-name").value = "Device";
-                answer = {managed,code:"temporary",devices:[{name:"Device",state:"issued",lastActivity:"2026-12-16T14:55:00Z",expiresAt:"2026-12-16T15:00:00Z"}]};
+                answer = {managed,code:"temporary",issuedDevice:"device-1",devices:[{name:"Device",state:"issued",lastActivity:"2026-12-16T14:55:00Z",expiresAt:"2026-12-16T15:00:00Z"}]};
                 get("#mcp-issue").click();
                 await tick();
                 expect(get("#mcp-list").textContent.includes("2026-12-16 14:55:00"), "activity visible");
@@ -1469,7 +1467,7 @@ class ApexControlsTest(unittest.TestCase):
                     list.clientHeight-frame.offsetHeight<=2*parseFloat(getComputedStyle(list).paddingTop)+1 &&
                     devices.offsetHeight>=workspace.offsetHeight*.24, "full device frame with internal scroll "+width);
                   expect(get("#mcp-settings").scrollWidth<=get("#mcp-settings").clientWidth+1 &&
-                    setup.scrollWidth<=setup.clientWidth+1 && setup.clientWidth>0, "wrapped prompt "+width);
+                    download.offsetWidth>0 && download.offsetWidth<=get("#mcp-prompt").clientWidth, "download fits "+width);
                   const left=get("#mcp-name").closest("label").getBoundingClientRect(), right=team.closest("label").getBoundingClientRect();
                   const url=get("#mcp-url").closest("label").getBoundingClientRect();
                   expect(get("#mcp-pairing").textContent==="Device Pairing" && get("#mcp-pairing").getBoundingClientRect().bottom<=url.top &&
@@ -1508,19 +1506,23 @@ class ApexControlsTest(unittest.TestCase):
                   expect(copied===script.textContent && copied.includes("'&"+param+"'") &&
                     copied.endsWith("undefine "+param),"Copy preserves the F5 script and substitution variable");
                 }
-                expect(!get("#mcp-prompt").hidden && !copySetup.disabled && setup.value.includes(managed.url),
-                  "installation prompt is visible with the Oracle address");
-                copySetup.click();
-                await tick();
-                expect(success==="Prompt copied." && !get("#mcp-feedback").textContent,"Monitoring success notice");
-                expect(copied===setup.value && copied.includes("document_team") &&
-                  copied.includes("DOCUMENT_TEAM_TOKEN") && copied.includes("entrada oculta") &&
-                  !copied.includes("temporary") && !copied.includes("MCP_TEST"),"copy setup without secrets");
-                expect(team.value==="OTHER_TEAM" && copied.includes('TEAM = "OTHER_TEAM"'), "selected team survives pairing");
+                expect(!get("#mcp-prompt").hidden && !download.disabled && team.value==="OTHER_TEAM",
+                  "issuing a code enables the selected team download");
+                const server=apex.server.process;
+                const packages=[];
+                let filename;
+                apex.server.process=async (_,args)=>{packages.push(args); return {archive:btoa("PK")};};
+                const click=HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click=function(){filename=this.download;};
+                try { download.click(); await tick(); download.click(); await tick(); }
+                finally { HTMLAnchorElement.prototype.click=click; apex.server.process=server; }
+                expect(download.disabled && packages.length===1 && packages[0].x01==="package" &&
+                  packages[0].x02==="OTHER_TEAM" && packages[0].x03==="device-1" &&
+                  filename==="oracle-document-mcp.zip","one download bound to this issuance");
                 get("#mcp-copy-code").click();
                 await tick();
                 const code=get("#mcp-code");
-                expect(copied==="temporary" && !setup.value.includes(copied) && code.type==="password",
+                expect(copied==="temporary" && !download.textContent.includes(copied) && code.type==="password",
                   "copy pairing code without revealing it");
                 get("#mcp-hide").click();
                 expect(code.type==="text" && code.value==="temporary","reveal current code");
@@ -1531,9 +1533,19 @@ class ApexControlsTest(unittest.TestCase):
                 icon("hide","Show code","code");
                 get("#mcp-hide").click();
                 get("#mcp-name").value="Second";
-                answer={managed,code:"replacement",devices:[]};
+                answer={managed:{...managed,oauthReady:0},code:"pending",issuedDevice:"pending",devices:[]};
                 get("#mcp-issue").click();
                 await tick();
+                expect(download.disabled && !get("#mcp-setup-help").hidden,
+                  "missing OAuth URL blocks downloads even after issue");
+                get("#mcp-name").value="Second";
+                answer={managed,code:"replacement",issuedDevice:"device-2",devices:[]};
+                get("#mcp-issue").click();
+                await tick();
+                expect(!download.disabled,"a new code allows a new download");
+                team.value="TEST_TEAM";
+                team.dispatchEvent(new Event("change"));
+                expect(download.disabled,"changing teams invalidates the download");
                 expect(code.value==="replacement" && code.type==="password","mask again after a previous reveal");
                 icon("hide","Show code","code");
                 answer = {managed,devices:[{name:"Device",id:"abc",state:"claimed",expiresAt:"2026-12-16T15:00:00Z"}]};
@@ -1549,7 +1561,7 @@ class ApexControlsTest(unittest.TestCase):
                 const actions=get("#mcp-list").querySelectorAll("td button");
                 expect(actions.length===1 && actions[0].ariaLabel==="Revoke Old", "only unrevoked devices have an action");
                 expect(get("#mcp-secret").hidden && !get("#mcp-code").value, "refresh still clears masked code");
-                const server=apex.server.process;
+                expect(download.disabled,"refresh invalidates the download");
                 let revoked;
                 apex.server.process=async (_,args)=>{ revoked=args; return {managed,devices:[]}; };
                 actions[0].click(); await tick();
@@ -1561,21 +1573,20 @@ class ApexControlsTest(unittest.TestCase):
                 answer = {devices:[],managed:{...managed,teams:[],team:"ACTIVE_CHAT_TEAM"}};
                 refresh.click();
                 await tick();
-                expect(team.disabled && !team.value && !get("#mcp-team-help").hidden &&
-                  !setup.value.includes("OTHER_TEAM") && !setup.value.includes("ACTIVE_CHAT_TEAM") &&
-                  !get("#mcp-issue").disabled && !copySetup.disabled && setup.value.includes(managed.url),
+                expect(download.disabled && team.disabled && !team.value && !get("#mcp-team-help").hidden &&
+                  !get("#mcp-issue").disabled && !get("#mcp-copy").disabled,
                   "no shared team clears the selection without blocking setup and pairing");
                 answer = {devices:[],managed:{...managed,teams:["TEST_TEAM","BAD NAME",["FAKE_TEAM"]],url:managed.url+"?token=private"}};
                 get("#mcp-refresh").click();
                 await tick();
                 expect(team.options.length===1 && team.value==="TEST_TEAM", "only valid shared names return");
-                expect(copySetup.disabled && get("#mcp-prompt").hidden && !setup.value &&
+                expect(download.disabled && get("#mcp-prompt").hidden &&
                   !get("#mcp-setup-help").hidden, "reject an endpoint with additional input");
                 answer = {devices:[],managed:null};
                 get("#mcp-refresh").click();
                 await tick();
-                expect(get("#mcp-copy").disabled && !get("#mcp-url").value && copySetup.disabled && team.disabled &&
-                  !setup.value.includes(managed.url), "missing endpoint never retains stale address");
+                expect(get("#mcp-copy").disabled && !get("#mcp-url").value && download.disabled && team.disabled &&
+                  get("#mcp-prompt").hidden, "missing endpoint never retains stale address");
                 expect(!get("#mcp-code").value && get("#mcp-secret").hidden,"clear code");
               };
             """
@@ -2270,7 +2281,7 @@ class ApexControlsTest(unittest.TestCase):
         const sql="select bucket from inv_ai_monitoring where source = :source /* <img src=x> */";
         const rankSql="select * from inv_ai_amounts where currency_code = :currency /* <img src=x> */";
         const exact="12345678901234567890.123456";
-        let asked, createdName, createdTeam, deletes=0;
+        let asked, createdName, createdTeam, deletes=0, summaries=0;
         const threads={first:[{
             question:"Prior question",
             result:{status:"sources",metric:"sql",sql,presentation:"pie",title:"Ejecuciones de documentos por estado",
@@ -2299,13 +2310,15 @@ class ApexControlsTest(unittest.TestCase):
             ],conversations:Object.keys(threads).map(id=>({id,title:id==="second"?createdName:id})),turns:threads[id]};
           }
           asked=args;
-          if (args.x01==="Native SQL") return {status:"sources",metric:"sql",sql:"select filename from inv_ai_documents",
+          if (args.x01==="Native SQL") return {status:"sources",metric:"sql",turnId:"native-1",sql:"select filename from inv_ai_documents",
             rows:Array.from({length:5},(_,i)=>({FILENAME:"File <img>"+i, ORIGIN:"Direct"}))};
-          if (args.x01==="Summarize") return args.x03==="Y" ? {status:"sources",metric:"evidence",
+          if (args.x01==="Summarize") {
+            summaries++;
+            return {status:"sources",metric:"evidence",
             claims:[{source:1,text:"Summary <i>\\nSecond line"}],
             rows:[{document:"D3",filename:"guide.pdf",page:2,fragment:7,version:5,template:"Guide"},
-                  {document:"D1",filename:"fixture.pdf",page:3,version:1,template:"Billing"}]} :
-            {status:"consent"};
+                  {document:"D1",filename:"fixture.pdf",page:3,version:1,template:"Billing"}]};
+          }
           if (args.x01==="List files") return {status:"sources",metric:"sql",rows:
             Array.from({length:5},(_,i)=>({FILENAME:"Contract <img> "+i+".pdf"}))};
           if (args.x01==="Find similar invoice details") return {status:"sources",metric:"sql", rows:[
@@ -2380,7 +2393,7 @@ class ApexControlsTest(unittest.TestCase):
             check(heading.querySelectorAll("button").length===1 && sqlButton.textContent==="SQL" &&
                   sqlButton.previousElementSibling===view && view.getBoundingClientRect().right<sqlButton.getBoundingClientRect().left &&
                   heading.getBoundingClientRect().top<chart.getBoundingClientRect().top,
-                  "native answers provide a view selector and SQL without an unsupported pin action");
+                  "unsaved replies without a turn ID cannot be pinned");
             heading.style.inlineSize="14rem";
             const description=heading.querySelector("p");
             const descriptionBounds=description.getBoundingClientRect();
@@ -2540,9 +2553,11 @@ class ApexControlsTest(unittest.TestCase):
             const nativeRows=history.lastElementChild;
             check(nativeRows.querySelectorAll("tbody tr").length===5 && nativeRows.textContent.includes("File <img>4") &&
                   !nativeRows.querySelector("img") && counts.textContent==="0/10","dynamic SQL table remains literal and does not select evidence");
+            check(nativeRows.querySelector('button[title="Save a snapshot to a dashboard"]')?.textContent==="Save",
+                  "a saved SQL turn offers a dashboard snapshot");
             const oldConfirm=window.confirm;
             let approvals=0;
-            window.confirm=()=>++approvals===1;
+            window.confirm=()=>{ approvals++; return false; };
             question.value="Summarize";
             question.dispatchEvent(new Event("input"));
             document.querySelector("[data-query-send]").click();
@@ -2551,11 +2566,11 @@ class ApexControlsTest(unittest.TestCase):
             const cited=history.lastElementChild;
             const paragraph=cited.querySelector(".inv-query-answer p");
             const citations=cited.querySelectorAll('ol[aria-label="Fuentes"] li');
-            check(approvals===1 && paragraph.textContent==="Summary <i>\\nSecond line" && !cited.querySelector("p i") &&
+            check(approvals===0 && summaries===1 && !("x03" in asked) && paragraph.textContent==="Summary <i>\\nSecond line" && !cited.querySelector("p i") &&
                   getComputedStyle(paragraph).whiteSpace==="pre-wrap" &&
                   citations.length===2 && citations[0].textContent==="guide.pdf, pág. 2" &&
                   citations[1].textContent==="fixture.pdf, pág. 3",
-                  "RAG requires per-question approval and preserves literal lines and all cited pages");
+                  "RAG uses one request without a prompt and preserves literal lines and all cited pages");
             check(graph.textContent.includes("fragmento 7") && graph.textContent.includes("guide.pdf") &&
                   graph.textContent.includes("fixture.pdf") && graph.querySelectorAll("details").length===2 &&
                   counts.textContent==="7/10" && links.textContent==="5/8",

@@ -56,4 +56,3 @@ file "icons/app-icon-512.png" (
 file "icons/invoice-scanner.png" (
     mimeType: image/png
 )
-

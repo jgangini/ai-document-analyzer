@@ -32,7 +32,7 @@ app INVOICE-EXTRACTOR (
     javaScript {
         fileUrls: [
             #APP_FILES#invoice-graph.js?v=2ac9a9a5ac29
-            #APP_FILES#invoice-assistant.js?v=e04fa9e5a4bb
+            #APP_FILES#invoice-assistant.js?v=2e2434668100
         ]
     }
     userInterface {
