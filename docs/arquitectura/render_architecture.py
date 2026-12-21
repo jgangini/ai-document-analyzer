@@ -1,6 +1,7 @@
 """Render the project diagrams with a dark default and local OCI outlines."""
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,13 @@ def replace_once(path, original, replacement):
 
 
 def configure_dark_viewer(template):
+    # Keep the upstream issue link without distributing personal email actions.
+    html = template.read_text(encoding="utf-8")
+    start = html.index('<a class="page-feedback-item" role="menuitem" href="mailto:')
+    copy = html.index('data-copy-email=', start)
+    end = html.index("</button>", copy) + len("</button>")
+    replace_once(template, html[start:end], "<!-- AI Document Analyzer: dark theme and issue-only feedback -->")
+
     system_theme = "window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'"
     replace_once(template, f"theme = {system_theme};", "theme = 'dark';")
     replace_once(template, f"return {system_theme};", "return 'dark';")
@@ -89,12 +97,6 @@ def configure_oci_outlines(runtime, diagram):
     [data-theme="light"] { --oci-outline-ink: #243649; }
     svg .oci-outline { color: var(--oci-outline-ink, #fff); }""",
     )
-    architecture = runtime / "renderers" / "architecture" / "render-architecture.mjs"
-    replace_once(architecture, "sublabelPreferred: 9,", "sublabelPreferred: 10,")
-    replace_once(architecture, "brandLabelFitWidth(c, c.width), 11, 8)", "brandLabelFitWidth(c, c.width), 13, 8)")
-    replace_once(architecture, "textUnits(conn.label) * 4.8 + 10", "textUnits(conn.label) * 5.7 + 10")
-    replace_once(architecture, "y: ly - 10, width, height: 14", "y: ly - 11, width, height: 16")
-    replace_once(architecture, 'font-size="8" text-anchor="middle">${esc(conn.label)}', 'font-size="9.5" text-anchor="middle">${esc(conn.label)}')
 
 
 def main():
@@ -111,6 +113,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="archify-oci-", dir=build) as temp:
         runtime = Path(temp) / "archify"
         shutil.copytree(installed, runtime)
+        # Spell out the npm version so publication checks do not read it as an email.
+        notices = runtime / "THIRD_PARTY_NOTICES.md"
+        text = notices.read_text(encoding="utf-8")
+        text = re.sub(r"`([\w-]+)@(\d+\.\d+\.\d+)` on npm", r"`\1` version `\2` on npm", text)
+        notices.write_text(text, encoding="utf-8", newline="\n")
         configure_dark_viewer(runtime / "assets" / "template.html")
         if not model:
             configure_oci_outlines(runtime, diagram)

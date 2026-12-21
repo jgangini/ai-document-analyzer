@@ -28,7 +28,7 @@
   <a href="docs/modelo/README.md">Modelo de datos</a>
 </p>
 
-Sube un PDF en **Direct Processing** o envía un ZIP a Object Storage. OCI Functions extrae el texto y usa RapidOCR en páginas escaneadas. En Oracle APEX puedes revisar campos junto al original, abrir documentos relacionados en **Knowledge Graph** y consultar las fuentes con Select AI Agent.
+Sube un PDF en **Direct Processing** o envía un ZIP a Object Storage. OCI Functions extrae el texto y usa RapidOCR en páginas escaneadas. En Oracle APEX puedes revisar los campos junto al original. Para explorar documentos relacionados y consultar las fuentes hay dos configuraciones opcionales, [Knowledge Graph](docs/modelo/README.md#preparar-el-grafo) y [Select AI Agent](docs/modelo/README.md#agente-nativo-en-autonomous).
 
 **Primera prueba.** Si tienes acceso a la aplicación, sigue el [tutorial de revisión](docs/tutorial.md). Para instalarla, usa la versión 2.0.0 con su archivo `function-image.tar`. La [versión 1.0.5](https://github.com/jgangini/ai-document-analyzer/tree/v1.0.5) conserva el prototipo FastAPI. Sus volúmenes y su imagen Docker pertenecen a esa implementación. Instala APEX en un entorno independiente y conserva los datos del prototipo hasta validar la migración.
 

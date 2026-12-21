@@ -1,0 +1,1327 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Modelo de datos de AI Document Analyzer",
+    "subtitle": "INV_DATA · Plantillas, extracción, revisión y dashboards",
+    "locale": "es",
+    "output": "docs/modelo/inv-data.html",
+    "quality_profile": "standard",
+    "views": [
+      {
+        "id": "config",
+        "label": "Configuración y rutas",
+        "focus": [
+          "inv_operator",
+          "inv_settings",
+          "inv_extraction_setting",
+          "inv_route",
+          "inv_target",
+          "inv_query_setting",
+          "inv_query_memory"
+        ],
+        "note": "Las rutas fijan la versión de plantilla. Las preferencias de extracción y consultas tienen tablas propias."
+      },
+      {
+        "id": "lote",
+        "label": "Del ZIP al resultado",
+        "focus": [
+          "inv_monitoring",
+          "inv_document",
+          "inv_doc_checkpoint",
+          "inv_run",
+          "inv_result"
+        ],
+        "note": "La recepción identifica la revisión del ZIP. Los documentos y cada ejecución por generación conservan la versión de plantilla."
+      },
+      {
+        "id": "aprobacion",
+        "label": "Revisión de campos del ZIP",
+        "focus": [
+          "inv_template_fields",
+          "inv_run",
+          "inv_result",
+          "inv_review"
+        ],
+        "note": "El valor aprobado se registra por separado y se puede comparar con extracciones posteriores."
+      },
+      {
+        "id": "directo",
+        "label": "Extracción directa",
+        "focus": [
+          "inv_processing",
+          "inv_test_page",
+          "inv_direct_review",
+          "inv_templates"
+        ],
+        "note": "El original se identifica en Object Storage. La base guarda resultados, evidencia de página y decisiones de revisión."
+      },
+      {
+        "id": "dashboards",
+        "label": "Dashboards privados",
+        "focus": [
+          "inv_operator",
+          "inv_dashboard",
+          "inv_dashboard_tile",
+          "inv_dashboard_tile_snapshot"
+        ],
+        "note": "Cada tablero tiene un propietario. La tarjeta guarda su distribución y muestra el último resultado permitido por el rol vigente."
+      }
+    ],
+    "repository": {
+      "url": "https://github.com/jgangini/ai-document-analyzer.git",
+      "revision": "e0707ce2384adefe80c99405e5e60961753bffcb",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 55,
+    "gapY": 60,
+    "entityW": 305
+  },
+  "entities": [
+    {
+      "id": "inv_operator",
+      "label": "INV_OPERATOR",
+      "tag": "Acceso",
+      "row": 0,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "username",
+          "type": "VARCHAR2(255)",
+          "key": "pk"
+        },
+        {
+          "name": "permission",
+          "type": "VARCHAR2(10)"
+        },
+        {
+          "name": "active",
+          "type": "CHAR(1)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 21,
+          "end_line": 25
+        }
+      ]
+    },
+    {
+      "id": "inv_settings",
+      "label": "INV_SETTINGS",
+      "tag": "Configuración",
+      "row": 1,
+      "col": 4,
+      "width": 322,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "invoke_url",
+          "type": "VARCHAR2(2048)"
+        },
+        {
+          "name": "source_prefix",
+          "type": "VARCHAR2(512)"
+        },
+        {
+          "name": "object_base_url",
+          "type": "VARCHAR2(2048)"
+        },
+        {
+          "name": "deployment_compartment_id",
+          "type": "VARCHAR2(255)"
+        },
+        {
+          "name": "vision_model_inventory",
+          "type": "CLOB"
+        },
+        {
+          "name": "templates_seeded",
+          "type": "NUMBER(1)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 125,
+          "end_line": 130
+        }
+      ]
+    },
+    {
+      "id": "inv_target",
+      "label": "INV_TARGET",
+      "tag": "Rutas",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "target_key",
+          "type": "VARCHAR2(64)",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR2(200)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 178,
+          "end_line": 180
+        }
+      ]
+    },
+    {
+      "id": "inv_route",
+      "label": "INV_ROUTE",
+      "tag": "Rutas",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "prefix",
+          "type": "VARCHAR2(512)",
+          "key": "pk"
+        },
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": "fk",
+          "references": "inv_templates.version_id"
+        },
+        {
+          "name": "target_key",
+          "type": "VARCHAR2(64)",
+          "key": "fk",
+          "references": "inv_target.target_key"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 182,
+          "end_line": 185
+        }
+      ]
+    },
+    {
+      "id": "inv_templates",
+      "label": "INV_TEMPLATES",
+      "tag": "Catálogo",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR2(100)",
+          "key": "uk"
+        },
+        {
+          "name": "version_no",
+          "type": "NUMBER",
+          "key": "uk"
+        },
+        {
+          "name": "definition",
+          "type": "CLOB"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 164,
+          "end_line": 169
+        }
+      ]
+    },
+    {
+      "id": "inv_template_fields",
+      "label": "INV_TEMPLATE_FIELDS",
+      "tag": "Catálogo",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "inv_templates.version_id"
+        },
+        {
+          "name": "field_key",
+          "type": "VARCHAR2(64)",
+          "key": "pk"
+        },
+        {
+          "name": "label",
+          "type": "VARCHAR2(200)"
+        },
+        {
+          "name": "data_type",
+          "type": "VARCHAR2(12)"
+        },
+        {
+          "name": "required_flag",
+          "type": "NUMBER(1)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 171,
+          "end_line": 176
+        }
+      ]
+    },
+    {
+      "id": "inv_monitoring",
+      "label": "INV_MONITORING",
+      "tag": "Recepción",
+      "row": 0,
+      "col": 1,
+      "width": 356,
+      "attributes": [
+        {
+          "name": "batch_id",
+          "type": "NUMBER",
+          "key": [
+            "pk",
+            "uk"
+          ]
+        },
+        {
+          "name": "object_key",
+          "type": "VARCHAR2(1024 BYTE)"
+        },
+        {
+          "name": "etag",
+          "type": "VARCHAR2(128)"
+        },
+        {
+          "name": "source_version",
+          "type": "VARCHAR2(256)"
+        },
+        {
+          "name": "route_prefix",
+          "type": "VARCHAR2(512)"
+        },
+        {
+          "name": "target_key",
+          "type": "VARCHAR2(64)",
+          "key": "fk",
+          "references": "inv_target.target_key"
+        },
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_templates.version_id"
+        },
+        {
+          "name": "generation",
+          "type": "NUMBER"
+        },
+        {
+          "name": "expected_docs",
+          "type": "NUMBER"
+        },
+        {
+          "name": "error_code",
+          "type": "VARCHAR2(80)"
+        },
+        {
+          "name": "state",
+          "type": "VARCHAR2(12)"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "history_hidden_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "history_hidden_by",
+          "type": "VARCHAR2(255)"
+        },
+        {
+          "name": "docvlm_prompt",
+          "type": "VARCHAR2(1000 CHAR)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 187,
+          "end_line": 197
+        }
+      ]
+    },
+    {
+      "id": "inv_document",
+      "label": "INV_DOCUMENT",
+      "tag": "Recepción",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "document_id",
+          "type": "NUMBER",
+          "key": [
+            "pk",
+            "uk"
+          ]
+        },
+        {
+          "name": "batch_id",
+          "type": "NUMBER",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_monitoring.batch_id"
+        },
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_monitoring.version_id"
+        },
+        {
+          "name": "member_name",
+          "type": "VARCHAR2(1024 BYTE)",
+          "key": "uk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 202,
+          "end_line": 206
+        }
+      ]
+    },
+    {
+      "id": "inv_run",
+      "label": "INV_RUN",
+      "tag": "Extracción",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "run_id",
+          "type": "NUMBER",
+          "key": [
+            "pk",
+            "uk"
+          ]
+        },
+        {
+          "name": "document_id",
+          "type": "NUMBER",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_document.document_id"
+        },
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_document.version_id"
+        },
+        {
+          "name": "generation",
+          "type": "NUMBER",
+          "key": "uk"
+        },
+        {
+          "name": "extractor_version",
+          "type": "VARCHAR2(80)"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "error_code",
+          "type": "VARCHAR2(80)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 208,
+          "end_line": 214
+        }
+      ]
+    },
+    {
+      "id": "inv_result",
+      "label": "INV_RESULT",
+      "tag": "Extracción",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "result_id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "run_id",
+          "type": "NUMBER",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_run.run_id"
+        },
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": "fk",
+          "references": "inv_run.version_id"
+        },
+        {
+          "name": "field_key",
+          "type": "VARCHAR2(64)",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "inv_template_fields.field_key"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR2(12)"
+        },
+        {
+          "name": "original_text",
+          "type": "VARCHAR2(2000 CHAR)"
+        },
+        {
+          "name": "normalized_text",
+          "type": "VARCHAR2(2000 CHAR)"
+        },
+        {
+          "name": "amount",
+          "type": "NUMBER"
+        },
+        {
+          "name": "currency_code",
+          "type": "VARCHAR2(3)"
+        },
+        {
+          "name": "page_no",
+          "type": "NUMBER"
+        },
+        {
+          "name": "method",
+          "type": "VARCHAR2(8)"
+        },
+        {
+          "name": "evidence",
+          "type": "VARCHAR2(250 CHAR)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 216,
+          "end_line": 223
+        }
+      ]
+    },
+    {
+      "id": "inv_review",
+      "label": "INV_REVIEW",
+      "tag": "Revisión",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "review_id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "result_id",
+          "type": "NUMBER",
+          "key": "fk",
+          "references": "inv_result.result_id"
+        },
+        {
+          "name": "approved_value",
+          "type": "VARCHAR2(2000 CHAR)"
+        },
+        {
+          "name": "reason",
+          "type": "VARCHAR2(500 CHAR)"
+        },
+        {
+          "name": "actor",
+          "type": "VARCHAR2(255)"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 239,
+          "end_line": 243
+        }
+      ]
+    },
+    {
+      "id": "inv_doc_checkpoint",
+      "label": "INV_DOC_CHECKPOINT",
+      "width": 314,
+      "tag": "Control por documento",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "document_id",
+          "type": "NUMBER",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "inv_document.document_id"
+        },
+        {
+          "name": "generation",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "started_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "finished_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 262,
+          "end_line": 266
+        }
+      ]
+    },
+    {
+      "id": "inv_processing",
+      "label": "INV_PROCESSING",
+      "tag": "Procesamiento directo",
+      "row": 2,
+      "col": 0,
+      "width": 336,
+      "attributes": [
+        {
+          "name": "test_id",
+          "type": "VARCHAR2(32)",
+          "key": "pk"
+        },
+        {
+          "name": "version_id",
+          "type": "NUMBER",
+          "key": "fk",
+          "references": "inv_templates.version_id"
+        },
+        {
+          "name": "actor",
+          "type": "VARCHAR2(255)"
+        },
+        {
+          "name": "filename",
+          "type": "VARCHAR2(255 CHAR)"
+        },
+        {
+          "name": "state",
+          "type": "VARCHAR2(10)"
+        },
+        {
+          "name": "stage",
+          "type": "VARCHAR2(20)"
+        },
+        {
+          "name": "file_data",
+          "type": "BLOB"
+        },
+        {
+          "name": "result_json",
+          "type": "CLOB"
+        },
+        {
+          "name": "claim_id",
+          "type": "VARCHAR2(32)"
+        },
+        {
+          "name": "error_code",
+          "type": "VARCHAR2(80)"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "object_key",
+          "type": "VARCHAR2(1024 BYTE)",
+          "key": "uk"
+        },
+        {
+          "name": "object_etag",
+          "type": "VARCHAR2(128)"
+        },
+        {
+          "name": "object_version",
+          "type": "VARCHAR2(256)"
+        },
+        {
+          "name": "history_hidden_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "history_hidden_by",
+          "type": "VARCHAR2(255)"
+        },
+        {
+          "name": "docvlm_prompt",
+          "type": "VARCHAR2(1000 CHAR)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 268,
+          "end_line": 278
+        }
+      ]
+    },
+    {
+      "id": "inv_test_page",
+      "label": "INV_TEST_PAGE",
+      "tag": "Evidencia y revisión directa",
+      "row": 3,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "test_id",
+          "type": "VARCHAR2(32)",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "inv_processing.test_id"
+        },
+        {
+          "name": "page_no",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "picture",
+          "type": "BLOB"
+        },
+        {
+          "name": "width_px",
+          "type": "NUMBER"
+        },
+        {
+          "name": "height_px",
+          "type": "NUMBER"
+        },
+        {
+          "name": "ocr_total",
+          "type": "NUMBER"
+        },
+        {
+          "name": "ocr_shown",
+          "type": "NUMBER"
+        },
+        {
+          "name": "ocr_lines",
+          "type": "CLOB"
+        },
+        {
+          "name": "text_method",
+          "type": "VARCHAR2(6)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 317,
+          "end_line": 325
+        }
+      ]
+    },
+    {
+      "id": "inv_extraction_setting",
+      "label": "INV_EXTRACTION_SETTING",
+      "tag": "Configuración",
+      "row": 2,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "setting_key",
+          "type": "VARCHAR2(24)",
+          "key": "pk"
+        },
+        {
+          "name": "setting_value",
+          "type": "VARCHAR2(1000 CHAR)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 132,
+          "end_line": 137
+        }
+      ]
+    },
+    {
+      "id": "inv_direct_review",
+      "label": "INV_DIRECT_REVIEW",
+      "tag": "Evidencia y revisión directa",
+      "row": 3,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "test_id",
+          "type": "VARCHAR2(32)",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "inv_processing.test_id"
+        },
+        {
+          "name": "field_key",
+          "type": "VARCHAR2(64)",
+          "key": "pk"
+        },
+        {
+          "name": "decision",
+          "type": "VARCHAR2(8)"
+        },
+        {
+          "name": "approved_value",
+          "type": "VARCHAR2(2000 CHAR)"
+        },
+        {
+          "name": "reason",
+          "type": "VARCHAR2(500 CHAR)"
+        },
+        {
+          "name": "actor",
+          "type": "VARCHAR2(255)"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 291,
+          "end_line": 298
+        }
+      ]
+    },
+    {
+      "id": "inv_query_setting",
+      "label": "INV_QUERY_SETTING",
+      "tag": "Configuración",
+      "row": 3,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "enabled",
+          "type": "CHAR(1)"
+        },
+        {
+          "name": "instructions",
+          "type": "VARCHAR2(2000 CHAR)"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 37,
+          "end_line": 42
+        }
+      ]
+    },
+    {
+      "id": "inv_query_memory",
+      "label": "INV_QUERY_MEMORY",
+      "tag": "Consultas",
+      "row": 4,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "username",
+          "type": "VARCHAR2(255)",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "inv_operator.username"
+        },
+        {
+          "name": "app_session",
+          "type": "VARCHAR2(40)",
+          "key": "pk"
+        },
+        {
+          "name": "permission",
+          "type": "VARCHAR2(10)"
+        },
+        {
+          "name": "filters",
+          "type": "VARCHAR2(500 CHAR)"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "revision",
+          "type": "NUMBER"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 44,
+          "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "inv_dashboard",
+      "label": "INV_DASHBOARD",
+      "tag": "Dashboards",
+      "row": 4,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "dashboard_id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "owner_username",
+          "type": "VARCHAR2(255)",
+          "key": "fk",
+          "references": "inv_operator.username"
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR2(100 CHAR)"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 56,
+          "end_line": 62
+        },
+        {
+          "path": "database/query_agent.sql",
+          "line": 406,
+          "end_line": 427
+        }
+      ]
+    },
+    {
+      "id": "inv_dashboard_tile",
+      "label": "INV_DASHBOARD_TILE",
+      "tag": "Dashboards",
+      "row": 4,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "tile_id",
+          "type": "NUMBER",
+          "key": "pk"
+        },
+        {
+          "name": "dashboard_id",
+          "type": "NUMBER",
+          "key": "fk",
+          "references": "inv_dashboard.dashboard_id"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR2(100 CHAR)"
+        },
+        {
+          "name": "presentation",
+          "type": "VARCHAR2(5)"
+        },
+        {
+          "name": "captured_permission",
+          "type": "VARCHAR2(10)"
+        },
+        {
+          "name": "filters",
+          "type": "VARCHAR2(500 CHAR)"
+        },
+        {
+          "name": "display_order",
+          "type": "NUMBER"
+        },
+        {
+          "name": "column_span",
+          "type": "NUMBER"
+        },
+        {
+          "name": "row_span",
+          "type": "NUMBER"
+        },
+        {
+          "name": "grid_column",
+          "type": "NUMBER"
+        },
+        {
+          "name": "grid_row",
+          "type": "NUMBER"
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 66,
+          "end_line": 84
+        },
+        {
+          "path": "database/query_agent.sql",
+          "line": 525,
+          "end_line": 564
+        }
+      ]
+    },
+    {
+      "id": "inv_dashboard_tile_snapshot",
+      "label": "INV_DASHBOARD_TILE_SNAPSHOT",
+      "tag": "Dashboards",
+      "row": 4,
+      "col": 0,
+      "width": 320,
+      "attributes": [
+        {
+          "name": "tile_id",
+          "type": "NUMBER",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "inv_dashboard_tile.tile_id"
+        },
+        {
+          "name": "permission",
+          "type": "VARCHAR2(10)"
+        },
+        {
+          "name": "result_rows",
+          "type": "CLOB"
+        },
+        {
+          "name": "query_sql",
+          "type": "VARCHAR2(2000 CHAR)"
+        },
+        {
+          "name": "refreshed_at",
+          "type": "TIMESTAMP WITH TIME ZONE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "database/schema.sql",
+          "line": 117,
+          "end_line": 123
+        },
+        {
+          "path": "database/query_agent.sql",
+          "line": 503,
+          "end_line": 523
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "field_template",
+      "from": "inv_template_fields",
+      "to": "inv_templates",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "route_template",
+      "from": "inv_route",
+      "to": "inv_templates",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "route_target",
+      "from": "inv_route",
+      "to": "inv_target",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "batch_template",
+      "from": "inv_monitoring",
+      "to": "inv_templates",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "batch_target",
+      "from": "inv_monitoring",
+      "to": "inv_target",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "document_batch",
+      "from": "inv_document",
+      "to": "inv_monitoring",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "run_document",
+      "from": "inv_run",
+      "to": "inv_document",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "result_run",
+      "from": "inv_result",
+      "to": "inv_run",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "result_field",
+      "from": "inv_result",
+      "to": "inv_template_fields",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "review_result",
+      "from": "inv_review",
+      "to": "inv_result",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "checkpoint_document",
+      "from": "inv_doc_checkpoint",
+      "to": "inv_document",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "test_template",
+      "from": "inv_processing",
+      "to": "inv_templates",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "page_test",
+      "from": "inv_test_page",
+      "to": "inv_processing",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "direct_review_test",
+      "from": "inv_direct_review",
+      "to": "inv_processing",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "query_memory_operator",
+      "from": "inv_query_memory",
+      "to": "inv_operator",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "dashboard_owner",
+      "from": "inv_dashboard",
+      "to": "inv_operator",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "dashboard_tile_dashboard",
+      "from": "inv_dashboard_tile",
+      "to": "inv_dashboard",
+      "fromCardinality": "many",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": false
+    },
+    {
+      "id": "dashboard_snapshot_tile",
+      "from": "inv_dashboard_tile_snapshot",
+      "to": "inv_dashboard_tile",
+      "fromCardinality": "one",
+      "fromOptional": true,
+      "toCardinality": "one",
+      "identifying": true
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Recepción e idempotencia",
+      "items": [
+        "INV_BATCH_REVISION_UQ combina object_key con la versión de Object Storage o, si esta falta, con el ETag. Cada lote conserva los PDF miembros y cada documento identifica sus ejecuciones por generación.",
+        "El índice de INV_PROCESSING exige que cada object_key no nulo sea único."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Versiones de plantilla",
+      "items": [
+        "Las rutas activas vinculan prefijos y plantillas. El lote y la extracción directa fijan la versión que utilizaron.",
+        "Las claves foráneas compuestas propagan la versión del lote al documento, de este a la ejecución y de la ejecución al resultado. El resultado también apunta al campo de esa versión."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Revisión de resultados",
+      "items": [
+        "La vista INV_V_RESULTS muestra el resultado más reciente por documento y campo con la última aprobación y señala discrepancias.",
+        "La revisión directa guarda una decisión por PDF y campo. La API verifica el campo contra el resultado JSON y la definición versionada."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Evidencia de extracción directa",
+      "items": [
+        "INV_TEST_PAGE conserva miniaturas y fragmentos de texto con su método. INV_PROCESSING mantiene el PDF en BLOB para cargas antiguas y usa Object Storage para cargas nuevas.",
+        "Los marcadores de ocultación afectan la lista de Monitoring y conservan los datos. El borrado físico del PDF en Oracle elimina sus páginas y revisiones directas por cascada."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Dashboards privados",
+      "items": [
+        "El nombre del tablero es único por propietario al aplicar UPPER(TRIM(name)). Borrar físicamente un propietario o tablero elimina sus registros dependientes por cascada.",
+        "Cada tarjeta guarda filtros, formato y tamaño. Una fila y una columna opcionales fijan su lugar en el tablero.",
+        "Una tarjeta puede tener un resultado guardado. Abrir el tablero lee ese resultado y la actualización manual lo sustituye si termina correctamente."
+      ]
+    }
+  ]
+}

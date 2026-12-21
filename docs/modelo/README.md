@@ -85,6 +85,8 @@ Instala `document_access` entre `schema` y `api`. Verifica objetos inválidos y 
 
 Instala juntos el esquema, los paquetes, la Function y APEX. La [carga](../../database/uploads.sql) registra la reserva antes de escribir en Object Storage. La [Function](../../extractor/service.py) calcula la huella de los bytes leídos con el ETag y la versión disponibles. `INV_INGEST.MATCH_UPLOAD` consume la reserva en la primera coincidencia de clave y huella durante 24 horas. Otra revisión con contenido distinto queda aislada. Las reservas vencidas se purgan en la siguiente carga. Una entrega fallida o un worker anterior pueden dejar el lote sin asignar.
 
+### Asignar un lote sin propietario
+
 Las filas históricas de Direct conservan su actor. Los ZIP externos y los lotes antiguos sin propietario no dan acceso a contenido, incluso con permiso de carpeta. Desde una sesión administrativa válida, `INV_ACCESS.UNASSIGNED_BATCHES()` devuelve identificadores de lote y versión y la fecha de recepción. Excluye las reservas vigentes. Tras verificar la procedencia en el registro de carga, usa `INV_ACCESS.ASSIGN_BATCH(id_lote, usuario)` y confirma la transacción. Exige una cuenta activa y un lote sin asignar. Conserva sin asignar los casos dudosos. Los permisos sobre lotes completos, versiones y carpetas requieren PL/SQL.
 
 El administrador también puede seleccionar **Assign batch** desde el editor de un usuario activo en **Settings → Users**. La lista muestra como máximo los primeros 100 lotes pendientes con versión y hora UTC. Oracle guarda `OWNER_ASSIGNED_BY` y `OWNER_ASSIGNED_AT` al confirmar una asignación manual y rechaza reasignaciones.
@@ -242,5 +244,7 @@ La instalación base compila [INV_AI_CONSOLE](../../database/ai_console.sql) des
 | 17 · Select AI Agent | ADMIN | El flujo define instrucciones y asignaciones. Profiles muestra u oculta el catálogo sobre Recent Activity. Query ofrece seis comprobaciones SQL. Para consultar a un equipo, selecciónalo al crear una conversación en AI Assistant. En el paso 2 de Query, Chat controls enlaza con la página 12 para la autorización, el límite y el diagnóstico del modelo. |
 | 18 · Knowledge Graph | REVIEW | Dos recorridos GRAPH_TABLE. Primero consulta hasta 100 documentos y su versión. Al seleccionar un documento obtiene hasta 100 agrupaciones por página y método. Si se retira el acceso, la siguiente consulta devuelve una lista vacía. |
 | 19 · MCP Server | REVIEW | INV_MCP_INFO muestra el destino y las cuentas del operador. INV_MCP_DEVICES_UI gestiona sus dispositivos. El canje se hace mediante INV_MCP_PAIR para Oracle o INV_MCP_GATEWAY para el conector local. |
+
+### Preparar el grafo
 
 Para la instalación de desarrollo, instala los permisos opcionales, el modelo Small y los objetos de document_graph.sql, document_evidence.sql y evidence_graph.sql en ese orden tras el esquema base. Verifica en una sesión de aceptación el [contrato SQL](../../tests/sql/document_evidence.sql). La aplicación sin esos módulos no puede servir las consultas de evidencia. El árbol de la conversación es una proyección de la respuesta vigente y no consulta otros documentos.
