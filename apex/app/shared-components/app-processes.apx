@@ -1,0 +1,357 @@
+appProcess ask_agent (
+    name: ASK_QUERY_AGENT
+    type: executeCode
+    execution {
+        point: ajaxCallback
+        sequence: 10
+    }
+    source {
+        location: localDatabase
+        language: plsql
+        plsqlCode:
+        ```plsql
+        declare
+          result_ clob;
+        begin
+          result_ := inv_data.inv_query_history.ask(apex_application.g_x01,apex_application.g_x02,apex_application.g_x03);
+          if json_value(result_,'$.status') in ('unclear','sources') then
+            commit;
+          else
+            rollback;
+          end if;
+          apex_util.prn(result_,p_escape=>false);
+        exception when others then
+          rollback;
+          if sqlcode=-20057 then
+            apex_json.open_object;
+            apex_json.write('status','too_long');
+            apex_json.write('maxQuestionChars',inv_data.inv_query.max_question_chars());
+            apex_json.close_object;
+          else
+            raise;
+          end if;
+        end;
+        ```
+    }
+    security {
+        authorizationScheme: @review
+    }
+)
+
+appProcess restore_conversation (
+    name: RESTORE_QUERY_CONVERSATION
+    type: executeCode
+    execution {
+        point: ajaxCallback
+        sequence: 30
+    }
+    source {
+        location: localDatabase
+        language: plsql
+        plsqlCode:
+        ```plsql
+        begin
+          apex_util.prn(inv_data.inv_query_history.restore(apex_application.g_x01),p_escape=>false);
+        exception when others then
+          rollback;
+          raise;
+        end;
+        ```
+    }
+    security {
+        authorizationScheme: @review
+    }
+)
+
+appProcess graph_fragment (
+    name: GRAPH_FRAGMENT
+    type: executeCode
+    execution {
+        point: ajaxCallback
+        sequence: 35
+    }
+    source {
+        location: localDatabase
+        language: plsql
+        plsqlCode:
+        ```plsql
+        declare
+          excerpt_ varchar2(1000);
+        begin
+          select max(case when length(f.text_value) > 200 then substr(f.text_value,1,199)||to_char(unistr('\2026'))
+                          else f.text_value end)
+            into excerpt_
+            from inv_data.inv_v_test_fragments f
+            join inv_data.inv_v_tests t on t.test_id=f.test_id
+           where 'Direct:'||f.test_id=apex_application.g_x01
+             and f.page_no=to_number(apex_application.g_x02 default null on conversion error)
+             and f.fragment_no=to_number(apex_application.g_x03 default null on conversion error)
+             and t.history_hidden_at is null and nvl(f.text_truncated,0)=0;
+          apex_json.open_object;
+          apex_json.write('excerpt',excerpt_,p_write_null=>true);
+          apex_json.close_object;
+        end;
+        ```
+    }
+    security {
+        authorizationScheme: @review
+    }
+)
+
+appProcess manage_dashboards (
+    name: MANAGE_INV_DASHBOARDS
+    type: executeCode
+    execution {
+        point: ajaxCallback
+        sequence: 40
+    }
+    source {
+        location: localDatabase
+        language: plsql
+        plsqlCode:
+        ```plsql
+        declare
+          actor_ constant varchar2(255) := upper(sys_context('APEX$SESSION','APP_USER'));
+          input_ varchar2(32767) := apex_application.g_x02;
+          pins_ constant varchar2(30) := 'INV_DASHBOARD_PENDING_PINS';
+          board_id_ number;
+          permission_ varchar2(6);
+          turn_ clob;
+          result_ clob;
+          message_ varchar2(512);
+          function numeric_id(p_value varchar2) return number is
+          begin
+            if p_value is null or not regexp_like(p_value,'^[0-9]{1,18}$','c') then
+              raise_application_error(-20048,'Invalid identifier.');
+            end if;
+            return to_number(p_value);
+          end;
+          function read_with_draft(p_board_id number,p_permission varchar2) return clob is
+            board_ clob := inv_data.inv_dashboards.read_dashboard(p_board_id);
+            pending_ clob;
+          begin
+            select coalesce(json_arrayagg(json_object('id' value c003,'turnId' value c004,'title' value c005,
+              'presentation' value c006,'result' value clob001 format json returning clob)
+              order by seq_id returning clob),to_clob('[]')) into pending_
+            from apex_collections where collection_name=pins_ and n002=inv_data.inv_access.current_epoch() and c001=actor_ and c002=p_permission and n001=p_board_id;
+            select json_mergepatch(board_,json_object('pendingPins' value pending_ format json returning clob) returning clob)
+              into board_ from dual;
+            return board_;
+          end;
+          procedure save_changes(p_board_id number,p_permission varchar2) is
+            type tile_ids is table of number index by varchar2(64);
+            new_tiles_ tile_ids;
+            change_ json_object_t;
+            key_ varchar2(32767);
+            saved_ clob;
+            reply_ clob;
+            pin_seq_ number; pin_turn_ varchar2(32);
+            function tile_id(p_key varchar2) return number is
+            begin
+              if p_key is not null and length(p_key)<=64 and new_tiles_.exists(p_key) then
+                return new_tiles_(p_key);
+              end if;
+              return numeric_id(p_key);
+            end;
+            function before_tile_id(p_key varchar2) return number is
+            begin
+              if p_key is not null then return tile_id(p_key); end if;
+              return null;
+            end;
+          begin
+            if apex_application.g_f01.count not between 1 and 100 then
+              raise_application_error(-20048,'Invalid dashboard changes.');
+            end if;
+            for i in 1..apex_application.g_f01.count loop
+              if lengthb(apex_application.g_f01(i))>2048 then
+                raise_application_error(-20048,'Invalid dashboard change.');
+              end if;
+              change_ := json_object_t.parse(apex_application.g_f01(i));
+              case change_.get_string('action')
+                when 'pin' then
+                  key_ := change_.get_string('clientId');
+                  if key_ is null or not regexp_like(key_,'^draft-[A-Za-z0-9_-]{1,56}$','c') or new_tiles_.exists(key_) then
+                    raise_application_error(-20048,'Invalid visualization identifier.');
+                  end if;
+                  pin_seq_ := null;
+                  if substr(key_,1,11)='draft-apex-' then
+                    select seq_id,c004 into pin_seq_,pin_turn_ from apex_collections
+                     where collection_name=pins_ and n002=inv_data.inv_access.current_epoch() and c001=actor_ and c002=p_permission and n001=p_board_id and c003=key_;
+                    reply_ := inv_data.inv_query_history.dashboard_answer(pin_turn_);
+                  else
+                    reply_ := inv_data.inv_query_history.dashboard_answer(change_.get_string('turnId'));
+                  end if;
+                  saved_ := inv_data.inv_dashboards.pin_tile(p_board_id,change_.get_string('title'),
+                    change_.get_string('presentation'),reply_,p_permission);
+                  new_tiles_(key_) := json_value(saved_,'$.id' returning number);
+                  if pin_seq_ is not null then apex_collection.delete_member(pins_,pin_seq_); end if;
+                when 'remove' then
+                  inv_data.inv_dashboards.remove_tile(p_board_id,tile_id(change_.get_string('tileId')));
+                when 'rename_tile' then
+                  inv_data.inv_dashboards.rename_tile(p_board_id,tile_id(change_.get_string('tileId')),change_.get_string('title'));
+                when 'layout' then
+                  inv_data.inv_dashboards.layout_tile(p_board_id,tile_id(change_.get_string('tileId')),
+                    before_tile_id(change_.get_string('beforeTileId')),change_.get_number('columnSpan'),change_.get_number('rowSpan'),
+                    change_.get_number('gridColumn'),change_.get_number('gridRow'));
+                else raise_application_error(-20048,'Invalid dashboard change.');
+              end case;
+            end loop;
+          end;
+        begin
+          inv_data.inv_ui.require_permission('REVIEW');
+          permission_ := case when inv_data.inv_ui.permitted('ADMIN')=1 then 'ADMIN' else 'REVIEW' end;
+          case apex_application.g_x01
+            when 'list' then result_ := inv_data.inv_dashboards.list_dashboards();
+            when 'read' then result_ := read_with_draft(numeric_id(input_),permission_);
+            when 'refresh' then
+              inv_data.inv_dashboards.refresh_tile(numeric_id(input_),numeric_id(apex_application.g_x03));
+              result_ := to_clob('{"refreshed":true}');
+            when 'create' then result_ := inv_data.inv_dashboards.create_dashboard(input_);
+            when 'rename' then
+              inv_data.inv_dashboards.rename_dashboard(numeric_id(input_),apex_application.g_x03);
+              result_ := to_clob('{"renamed":true}');
+            when 'delete' then
+              board_id_ := numeric_id(input_);
+              inv_data.inv_dashboards.delete_dashboard(board_id_);
+              for pin_ in (select seq_id from apex_collections
+                            where collection_name=pins_ and c001=actor_ and n001=board_id_) loop
+                apex_collection.delete_member(p_collection_name=>pins_,p_seq=>pin_.seq_id);
+              end loop;
+              result_ := to_clob('{"deleted":true}');
+            when 'save' then
+              save_changes(numeric_id(input_),permission_);
+              result_ := to_clob('{"saved":true}');
+            when 'stage_pin' then
+              turn_ := inv_data.inv_query_history.dashboard_answer(apex_application.g_x03);
+              if trim(apex_application.g_x04) is null or length(trim(apex_application.g_x04))>100 or
+                 regexp_like(apex_application.g_x04,'[[:cntrl:]]') or apex_application.g_x05 is null or
+                 apex_application.g_x05 not in ('bar','pie','table','total') then
+                raise_application_error(-20052,'Enter a visualization title up to 100 characters and choose a supported display.');
+              end if;
+              if input_ is null then
+                result_ := inv_data.inv_dashboards.create_dashboard(apex_application.g_x06);
+                board_id_ := json_value(result_,'$.id' returning number);
+              else
+                board_id_ := numeric_id(input_);
+                result_ := inv_data.inv_dashboards.read_dashboard(board_id_);
+              end if;
+              declare
+                pending_count_ number;
+              begin
+                if not apex_collection.collection_exists(pins_) then apex_collection.create_collection(pins_); end if;
+                select count(*) into pending_count_ from apex_collections
+                 where collection_name=pins_ and n002=inv_data.inv_access.current_epoch() and c001=actor_ and c002=permission_ and n001=board_id_;
+                if pending_count_>=20 then raise_application_error(-20053,'You can stage up to 20 visualizations.'); end if;
+                apex_collection.add_member(p_collection_name=>pins_,p_c001=>actor_,p_c002=>permission_,
+                  p_c003=>'draft-apex-'||rawtohex(sys_guid()),p_c004=>apex_application.g_x03,
+                  p_c005=>trim(apex_application.g_x04),p_c006=>apex_application.g_x05,p_n001=>board_id_,p_n002=>inv_data.inv_access.current_epoch(),p_clob001=>turn_);
+              end;
+              select json_object('dashboardId' value board_id_,'dashboardUrl' value apex_page.get_url(p_page=>15)
+                returning clob) into result_ from dual;
+            when 'pin' then
+              turn_ := inv_data.inv_query_history.dashboard_answer(apex_application.g_x03);
+              if input_ is null then
+                result_ := inv_data.inv_dashboards.create_dashboard(apex_application.g_x06);
+                board_id_ := json_value(result_,'$.id' returning number);
+              else
+                board_id_ := numeric_id(input_);
+              end if;
+              result_ := inv_data.inv_dashboards.pin_tile(board_id_,apex_application.g_x04,
+                apex_application.g_x05,turn_,permission_);
+              select json_mergepatch(result_,json_object('dashboardId' value board_id_,
+                       'dashboardUrl' value apex_page.get_url(p_page=>15)) returning clob)
+                into result_ from dual;
+            when 'remove' then
+              inv_data.inv_dashboards.remove_tile(numeric_id(input_),numeric_id(apex_application.g_x03));
+              result_ := to_clob('{"removed":true}');
+            else raise_application_error(-20048,'Invalid dashboard action.');
+          end case;
+          commit;
+          apex_util.prn(result_,p_escape=>false);
+        exception
+          when no_data_found then
+            rollback;
+            sys.htp.prn('{"error":"The selected dashboard or answer is unavailable."}');
+          when others then
+            rollback;
+            if sqlcode between -20059 and -20048 then
+              message_ := substr(sqlerrm,12,512);
+              select json_object('error' value message_ returning clob) into result_ from dual;
+              apex_util.prn(result_,p_escape=>false);
+            else
+              raise;
+            end if;
+        end;
+        ```
+    }
+    security {
+        authorizationScheme: @review
+    }
+)
+
+appProcess manage_conversations (
+    name: MANAGE_INV_CONVERSATIONS
+    type: executeCode
+    execution {
+        point: ajaxCallback
+        sequence: 50
+    }
+    source {
+        location: localDatabase
+        language: plsql
+        plsqlCode:
+        ```plsql
+        declare
+          result_ clob;
+          thread_id_ varchar2(32);
+        begin
+          case apex_application.g_x01
+            when 'create' then
+              thread_id_ := inv_data.inv_query_history.create_thread(apex_application.g_x02,apex_application.g_x03);
+              select json_object('conversationId' value thread_id_ returning clob) into result_ from dual;
+            when 'delete' then
+              inv_data.inv_query_history.delete_thread(apex_application.g_x02);
+              result_ := to_clob('{"deleted":true}');
+            else
+              raise_application_error(-20048,'Invalid conversation action.');
+          end case;
+          commit;
+          apex_util.prn(result_,p_escape=>false);
+        exception
+          when no_data_found then
+            rollback;
+            sys.htp.prn('{"error":"The conversation or team is no longer available."}');
+          when others then
+            rollback;
+            raise;
+        end;
+        ```
+    }
+    security {
+        authorizationScheme: @review
+    }
+)
+
+appProcess guide_check (
+    name: RUN_GUIDE_CHECK
+    type: executeCode
+    execution {
+        point: ajaxCallback
+        sequence: 90
+    }
+    source {
+        location: localDatabase
+        language: plsql
+        plsqlCode:
+        ```plsql
+        begin
+          apex_util.prn(inv_data.inv_ai_console.guide_result(apex_application.g_x01),p_escape=>false);
+        exception when others then
+          sys.htp.prn('{"error":true}');
+        end;
+        ```
+    }
+    security {
+        authorizationScheme: @admin
+    }
+)

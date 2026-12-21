@@ -1,0 +1,115 @@
+page 3 (
+    name: Field review
+    alias: REVISION
+    title: Field review
+    appearance {
+        pageTemplate: @/standard
+    }
+    security {
+        authorizationScheme: @review
+        pageAccessProtection: argumentsMustHaveChecksum
+    }
+    region correccion (
+        name: Correction
+        type: staticContent
+        layout {
+            sequence: 20
+            slot: body
+        }
+        appearance {
+            template: @/standard
+        }
+    )
+    pageItem P3_RESULT (
+        type: displayOnly
+        label {
+            label: Result
+        }
+        layout {
+            sequence: 1
+            region: @correccion
+            slot: regionBody
+        }
+        appearance {
+            template: @/optional-floating
+        }
+
+    )
+    pageItem P3_REV (
+        type: displayOnly
+        label {
+            label: Review revision
+        }
+        layout {
+            sequence: 2
+            region: @correccion
+            slot: regionBody
+        }
+        appearance {
+            template: @/optional-floating
+        }
+
+    )
+    pageItem P3_VALUE (
+        type: textField
+        label {
+            label: Approved value
+        }
+        layout {
+            sequence: 10
+            region: @correccion
+            slot: regionBody
+        }
+        appearance {
+            template: @/optional-floating
+        }
+
+    )
+    pageItem P3_REASON (
+        type: textField
+        label {
+            label: Reason
+        }
+        layout {
+            sequence: 20
+            region: @correccion
+            slot: regionBody
+        }
+        appearance {
+            template: @/optional-floating
+        }
+
+    )
+    button aprobar (
+        buttonName: APROBAR
+        label: Save correction
+        layout {
+            sequence: 30
+            region: @correccion
+            slot: next
+        }
+        appearance {
+            buttonTemplate: @/text
+            hot: true
+        }
+    )
+    process aprobar (
+        name: Save correction
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            begin inv_data.inv_ui.approve(:P3_RESULT,:P3_REV,:P3_VALUE,:P3_REASON); select review_id into :P3_REV from inv_data.inv_v_results where result_id=:P3_RESULT; end;
+            ```
+        }
+        execution {
+            sequence: 30
+        }
+        successMessage {
+            successMessage: Correction saved.
+        }
+        serverSideCondition {
+            whenButtonPressed: @aprobar
+        }
+    )
+)

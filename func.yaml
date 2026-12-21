@@ -1,0 +1,7 @@
+schema_version: 20180708
+name: ai-document-analyzer
+version: 2.0.0
+runtime: docker
+entrypoint: /opt/venv/bin/fdk /function/func.py handler
+memory: 2048
+timeout: 300

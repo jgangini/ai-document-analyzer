@@ -1,0 +1,1232 @@
+page 16 (
+    name: Vector Search
+    alias: VECTOR-SEARCH
+    title: Vector Search
+    appearance {
+        pageTemplate: @/standard
+    }
+    security {
+        authorizationScheme: @admin
+        pageAccessProtection: argumentsMustHaveChecksum
+    }
+    css {
+        inline:
+        ```css
+        #rag-setup section { padding-block: 1rem; }
+        #rag-setup section + section { border-top: 1px solid var(--inv-neutral-border); }
+        #rag-setup h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+        #rag-setup p, #rag-status { font-size: .875rem; line-height: 1.45; margin: .5rem 0 0; }
+        #rag-status:empty { display: none; }
+        #rag-status { position: sticky; top: 0; z-index: 1; background: var(--inv-surface,#fff); padding: .5rem 0; }
+        #rag-setup [hidden], #rag-status:empty, #rag-access:empty { display: none; }
+        #rag-setup h3 { margin: 0 0 .75rem; font-size: 1rem; font-weight: 650; }
+        #inv-query-steps .rag-substep { margin: 0 0 .25rem; font: inherit; font-weight: 650; line-height: 1.4; }
+        #inv-query-steps .rag-substep:not(:first-child) { padding-block-start: .5rem; }
+        .rag-actions { display: flex; align-items: center; gap: .5rem; }
+        #rag-refresh { display: inline-grid; place-items: center; inline-size: 2rem; block-size: 2rem; padding: 0; }
+        #rag-status, #rag-access { font-size: .875rem; line-height: 1.45; margin-block: .75rem; }
+        #rag-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+        #rag-fields label:first-child { grid-column: 1 / -1; }
+        #rag-fields .inv-inset-label > :is(input,select) { width: 100%; }
+        #rag-native { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--inv-neutral-border); }
+        #rag-registry { width: 100%; border-spacing: 0; border: 1px solid var(--inv-neutral-border); border-radius: .375rem; overflow: hidden; font-size: .875rem; }
+        #rag-registry :is(th,td) { text-align: start; padding: .625rem .75rem; }
+        #rag-registry thead { background: var(--inv-neutral-wash); }
+        #rag-registry tbody tr + tr > * { border-top: 1px solid var(--inv-neutral-border); }
+        #rag-registry tr > :last-child { text-align: end; }
+        #rag-registry .t-Button { white-space: nowrap; }
+        #rag-dimensions { display: block; font-size: .8125rem; color: var(--inv-neutral-muted); }
+        @container (max-width: 36rem) {
+          #rag-registry thead { position: absolute; clip-path: inset(50%); }
+          #rag-registry, #rag-registry tbody { display: block; }
+          #rag-registry tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: .75rem; gap: .5rem; align-items: center; }
+          #rag-registry tbody tr + tr { border-top: 1px solid var(--inv-neutral-border); }
+          #rag-registry tbody tr > :is(th,td) { padding: 0; border: none; }
+          #rag-registry td:nth-child(2) { grid-row: 2; }
+          #rag-registry td:nth-child(3) { text-align: end; }
+        }
+        @container (max-width: 26rem) { #rag-fields { grid-template-columns: minmax(0, 1fr); } }
+        ```
+    }
+    javaScript {
+        fileUrls: #APP_FILES#invoice-editor.js?v=44
+        executeWhenPageLoads:
+        ```javascript
+        (() => {
+          // Long reference scripts are plain text, outside the APEX region size limit.
+          document.querySelector('#inv-query-steps pre[data-setup="schema"]').textContent = String.raw`-- Optional INV_DATA installation after uploads.sql and the pinned E5 Small import.
+        -- No grants on the cache. Only a session-scoped search may return document text.
+        create table if not exists inv_evidence_vector (
+         test_id varchar2(32) not null,
+         page_no number not null,
+         fragment_no number not null check(fragment_no>0),
+         content_hash raw(32) not null,
+         model_name varchar2(128) not null,
+         embedding vector(384,float32) not null,
+         primary key(test_id,page_no,fragment_no,model_name),
+         foreign key(test_id,page_no) references inv_test_page(test_id,page_no) on delete cascade
+        )
+        /
+        comment on table inv_evidence_vector is 'Direct PDF fragment vectors. The model name identifies a pinned ONNX revision. Text, version and authorization are resolved at search time.'
+        /
+        -- Internal queue and extraction input. No grants, including to INV_APEX and INV_FN.
+        create table if not exists inv_index_queue (
+         test_id varchar2(32) primary key references inv_processing(test_id) on delete cascade,
+         queued_at timestamp with time zone default systimestamp not null,
+         attempts number(1) default 0 not null check (attempts between 0 and 3),
+         last_error number
+        )
+        /
+        -- Document templates use the shared Markdown renderer. Extract keeps the
+        -- original page fragments and boxes. No application grants on this cache.
+        create table if not exists inv_document_passage (
+         test_id varchar2(32) not null, page_no number not null, end_page number not null,
+         passage_no number not null, text_value varchar2(1000 char) not null,
+         primary key(test_id,page_no,passage_no),
+         foreign key(test_id,page_no) references inv_test_page(test_id,page_no) on delete cascade,
+         check(end_page>=page_no and passage_no>0)
+        )
+        /
+        -- Template edits freeze earlier executions in TEMPLATE_INPUT.
+        create or replace view inv_index_inputs as
+         select p.test_id,nvl(json_value(nvl(p.template_input,t.definition),'$.direct_mode'),'fields') direct_mode
+         from inv_processing p join inv_templates t on t.version_id=p.version_id
+         where p.state='DONE' and p.history_hidden_at is null
+        /
+        create or replace view inv_index_fragments as
+         select g.test_id,g.page_no,j.fragment_no,j.text_value,standard_hash(j.text_value,'SHA256') content_hash,
+                g.page_no end_page,j.evidence_box
+         from inv_test_page g join inv_index_inputs p on p.test_id=g.test_id
+         cross apply json_table(g.ocr_lines,'$[*]' columns(
+          fragment_no for ordinality,text_value varchar2(500 char) path '$.text',cut number path '$.cut',
+          evidence_box varchar2(128) format json path '$.box')) j
+         where j.text_value is not null and nvl(j.cut,0)=0
+           and p.direct_mode<>'segments'
+         union all
+         select d.test_id,d.page_no,d.passage_no,d.text_value,standard_hash(d.text_value,'SHA256'),d.end_page,null
+         from inv_document_passage d join inv_index_inputs p on p.test_id=d.test_id and p.direct_mode='segments'
+        /
+        create or replace view inv_search_source as
+         select a.test_id,a.document_ref,a.filename,a.version_id,a.generation,a.is_owner,
+                f.page_no,f.fragment_no,g.method,f.text_value,f.evidence_box,f.content_hash,f.end_page
+         from inv_access_files a join inv_index_fragments f on f.test_id=a.test_id
+         join inv_v_test_pages g on g.test_id=f.test_id and g.page_no=f.page_no
+         where a.source='Direct' and a.processed_at is not null
+        /
+        create or replace view inv_evidence_source as
+         select a.test_id,a.document_ref,a.version_id,a.generation,a.is_owner,
+                f.page_no,f.fragment_no,f.method,f.text_value,f.evidence_box,
+                standard_hash(f.text_value,'SHA256') content_hash
+         from inv_access_files a join inv_v_test_fragments f on f.test_id=a.test_id
+         where a.source='Direct' and a.processed_at is not null
+           and f.text_value is not null and nvl(f.text_truncated,0)=0
+        /
+        create table if not exists inv_rag_setting (
+         id number primary key check(id=1),
+         model_name varchar2(128) not null check(model_name in ('INV_E5_SMALL_0A68DCD','cohere.embed-v4.0')),
+         min_score number not null check(min_score between 0 and 1),
+         max_hits integer not null check(max_hits between 1 and 25)
+        )
+        /
+        declare
+         n number;
+        begin
+         select count(*) into n from user_tab_columns where table_name='INV_RAG_SETTING' and column_name='PASSAGE_CHARS';
+         if n=0 then
+          execute immediate 'alter table inv_rag_setting add (
+           passage_chars integer default 800 not null,
+           overlap_chars integer default 80 not null,
+           constraint inv_passage_size_ck check(passage_chars between 200 and 1000 and overlap_chars between 0 and passage_chars/4))';
+         end if;
+        end;
+        /
+        insert into inv_rag_setting(id,model_name,min_score,max_hits) select 1,'INV_E5_SMALL_0A68DCD',0.84,8 from dual
+         where not exists (select 1 from inv_rag_setting)
+        /
+        comment on table inv_rag_setting is 'Shared retrieval policy. Cloud embedding is opt-in and validated before queueing existing Direct PDFs.'
+        /
+        create table if not exists inv_cohere_vector (
+         test_id varchar2(32) not null, page_no number not null, fragment_no number not null,
+         content_hash raw(32) not null, embedding vector(1536,float32) not null,
+         primary key(test_id,page_no,fragment_no),
+         foreign key(test_id,page_no) references inv_test_page(test_id,page_no) on delete cascade
+        )
+        /
+        comment on table inv_cohere_vector is 'Cohere Embed 4 only. Kept separate from the 384-dimensional E5 cache.'
+        /
+        create or replace view inv_active_vector as
+         select v.test_id,v.page_no,v.fragment_no,v.content_hash,v.embedding,v.model_name
+         from inv_evidence_vector v join inv_rag_setting s on s.model_name=v.model_name
+         union all
+         select v.test_id,v.page_no,v.fragment_no,v.content_hash,v.embedding,s.model_name
+         from inv_cohere_vector v join inv_rag_setting s on s.model_name='cohere.embed-v4.0'
+        /`;
+          document.querySelector('#inv-query-steps pre[data-setup="package"]').textContent = String.raw`create or replace package inv_document_evidence authid definer as
+         procedure configure(p_model varchar2,p_score number,p_limit number,p_consent varchar2,
+          p_chars number default null,p_overlap number default null);
+         procedure index_pdf(p_test_id varchar2,p_changed out number);
+         procedure drain_queue;
+         function search(p_query varchar2,p_min_score number default null,p_limit number default null,p_file varchar2 default null,p_single number default 0) return clob;
+        end;
+        /
+        create or replace package body inv_document_evidence as
+         c_model constant varchar2(128):='INV_E5_SMALL_0A68DCD';
+
+         c_cloud constant varchar2(128):='cohere.embed-v4.0';
+
+         function remote_vectors(p_text json_array_t,p_type varchar2) return json_array_t is
+          v_region varchar2(40);
+          v_scope varchar2(255);
+          v_data blob;
+          v_text clob:=p_text.to_clob();
+          v_reply dbms_cloud_types.resp;
+          v_values json_array_t;
+         begin
+          select regexp_substr(object_base_url,'^https://objectstorage\.([a-z0-9-]+)\.',1,1,null,1),deployment_compartment_id
+            into v_region,v_scope from inv_settings where id=1;
+          if v_region is null or v_scope is null then raise_application_error(-20028,'Missing OCI scope.'); end if;
+          select json_object('compartmentId' value v_scope,'inputType' value p_type,
+            'servingMode' value json_object('servingType' value 'ON_DEMAND','modelId' value c_cloud),
+            'inputs' value v_text format json returning blob) into v_data from dual;
+          v_reply:=dbms_cloud.send_request(credential_name=>'OCI$RESOURCE_PRINCIPAL',
+            uri=>'https://inference.generativeai.'||v_region||'.oci.oraclecloud.com/20231130/actions/embedText',
+            method=>'POST',headers=>'{"Content-Type":"application/json"}',body=>v_data);
+          v_values:=json_object_t.parse(dbms_cloud.get_response_text(v_reply)).get_array('embeddings');
+          if v_values is null or v_values.get_size<>p_text.get_size then raise_application_error(-20028,'Incomplete embeddings.'); end if;
+          return v_values;
+         end;
+
+         function remote_query(p_text varchar2) return vector is
+          v_input json_array_t:=json_array_t();
+          v_values json_array_t;
+          v_result vector(1536,float32);
+         begin
+          v_input.append(p_text);
+          v_values:=remote_vectors(v_input,'SEARCH_QUERY');
+          v_result:=to_vector(v_values.get(0).to_clob(),1536,float32);
+          return v_result;
+         end;
+
+         procedure configure(p_model varchar2,p_score number,p_limit number,p_consent varchar2,
+          p_chars number default null,p_overlap number default null) is
+          v_old inv_rag_setting%rowtype;
+          v_chars number;
+          v_overlap number;
+          v_check vector;
+         begin
+          inv_ui.require_permission('ADMIN');
+          if p_model is null or p_model not in (c_model,c_cloud) or p_score is null or p_score not between 0 and 1
+           or p_limit is null or p_limit<>trunc(p_limit) or p_limit not between 1 and 25 then raise value_error; end if;
+          select * into v_old from inv_rag_setting where id=1 for update nowait;
+          v_chars:=nvl(p_chars,v_old.passage_chars);
+          v_overlap:=nvl(p_overlap,v_old.overlap_chars);
+          if v_chars not between 200 and 1000 or v_chars<>trunc(v_chars) or
+             v_overlap not between 0 and v_chars/4 or v_overlap<>trunc(v_overlap) then raise value_error; end if;
+          if p_model=c_cloud then
+           if nvl(p_consent,'N')<>'Y' then raise value_error; end if;
+           v_check:=remote_query('validation');
+          else
+           select vector_embedding(INV_E5_SMALL_0A68DCD using 'query: validation' as data) into v_check from dual;
+          end if;
+          if v_check is null then raise value_error; end if;
+          update inv_rag_setting set model_name=p_model,min_score=p_score,max_hits=p_limit,
+            passage_chars=v_chars,overlap_chars=v_overlap where id=1;
+          if v_old.model_name<>p_model or v_chars<>v_old.passage_chars or v_overlap<>v_old.overlap_chars then
+           merge into inv_index_queue q using (
+            select test_id from inv_index_inputs where v_old.model_name<>p_model or direct_mode='segments') p
+           on (q.test_id=p.test_id)
+           when matched then update set attempts=0,last_error=null
+           when not matched then insert(test_id) values(p.test_id);
+          end if;
+         end;
+
+         procedure refresh_cloud(v_id varchar2,p_changed out number) is
+          cursor missing is select f.* from inv_index_fragments f where f.test_id=v_id and not exists(
+            select 1 from inv_cohere_vector v where v.test_id=f.test_id and v.page_no=f.page_no
+              and v.fragment_no=f.fragment_no and v.content_hash=f.content_hash);
+          type batch is table of missing%rowtype;
+          v_batch batch;
+          v_input json_array_t;
+          v_values json_array_t;
+          v_embedding vector(1536,float32);
+         begin
+          p_changed:=0;
+          delete from inv_cohere_vector v where v.test_id=v_id and not exists(
+           select 1 from inv_index_fragments f where f.test_id=v.test_id and f.page_no=v.page_no
+            and f.fragment_no=v.fragment_no and f.content_hash=v.content_hash);
+          open missing;
+          loop
+           fetch missing bulk collect into v_batch limit 8;
+           exit when v_batch.count=0;
+           v_input:=json_array_t();
+           for i in 1..v_batch.count loop v_input.append(v_batch(i).text_value); end loop;
+           v_values:=remote_vectors(v_input,'SEARCH_DOCUMENT');
+           for i in 1..v_batch.count loop
+            v_embedding:=to_vector(v_values.get(i-1).to_clob(),1536,float32);
+            insert into inv_cohere_vector values(v_id,v_batch(i).page_no,v_batch(i).fragment_no,v_batch(i).content_hash,v_embedding);
+           end loop;
+           p_changed:=p_changed+v_batch.count;
+          end loop;
+          close missing;
+         end;
+
+         procedure rebuild_passages(v_id varchar2,p_chars number,p_overlap number) is
+          v_lines json;
+          v_passages json;
+         begin
+          select json_arrayagg(json_object(
+            'PAGE_NO' value g.page_no, 'TEXT_VALUE' value case when nvl(j.cut,0)=0 then j.txt end, 'EVIDENCE_BOX' value j.box format json,
+            'FRAGMENT_TRUNCATED' value case when g.ocr_total>g.ocr_shown then 1 else 0 end,
+            'TEXT_TRUNCATED' value j.cut returning json)
+            order by g.page_no,j.seq returning json)
+          into v_lines
+          from inv_test_page g cross apply json_table(g.ocr_lines,'$[*]' columns(
+            seq for ordinality,txt varchar2(500 char) path '$.text',box varchar2(128) format json path '$.box',
+            cut number path '$.cut')) j
+          where g.test_id=v_id;
+          if v_lines is null then raise_application_error(-20028,'No complete fragments for document.'); end if;
+          v_passages:=inv_build_passages(v_lines,p_chars,p_overlap);
+          delete from inv_document_passage where test_id=v_id;
+          insert into inv_document_passage(test_id,page_no,end_page,passage_no,text_value)
+           select v_id,j.pg,j.last_pg,j.seq,j.txt from json_table(v_passages,'$[*]' error on error columns(
+            seq for ordinality,pg number path '$.page',last_pg number path '$.endPage',
+            txt varchar2(1000 char) path '$.text' error on error)) j;
+          if sql%rowcount=0 then raise_application_error(-20028,'Empty document reconstruction.'); end if;
+         end;
+
+         procedure refresh_vectors(v_id varchar2,p_changed out number) is
+          v_config inv_rag_setting%rowtype;
+          v_mode varchar2(20);
+         begin
+          select * into v_config from inv_rag_setting where id=1 for update;
+          select direct_mode into v_mode from inv_index_inputs where test_id=v_id;
+          if v_mode='segments' then
+           rebuild_passages(v_id,v_config.passage_chars,v_config.overlap_chars);
+          end if;
+          if v_config.model_name=c_cloud then refresh_cloud(v_id,p_changed); return; end if;
+          merge into inv_evidence_vector v
+          using (select s.* from inv_index_fragments s where s.test_id=v_id) src
+           on (v.test_id=src.test_id and v.page_no=src.page_no and v.fragment_no=src.fragment_no
+               and v.model_name=c_model)
+          when matched then update set v.content_hash=src.content_hash,
+            v.embedding=vector_embedding(INV_E5_SMALL_0A68DCD using 'passage: '||src.text_value as data)
+            where v.content_hash<>src.content_hash
+          when not matched then insert(test_id,page_no,fragment_no,model_name,content_hash,embedding)
+            values(src.test_id,src.page_no,src.fragment_no,c_model,src.content_hash,
+                   vector_embedding(INV_E5_SMALL_0A68DCD using 'passage: '||src.text_value as data));
+          p_changed:=sql%rowcount;
+          delete from inv_evidence_vector v
+           where v.test_id=v_id and v.model_name=c_model and not exists (
+            select 1 from inv_index_fragments s where s.test_id=v.test_id
+             and s.page_no=v.page_no and s.fragment_no=v.fragment_no and s.content_hash=v.content_hash
+           );
+          p_changed:=p_changed+sql%rowcount;
+         end;
+
+         -- Scheduler only. Isolate failures per PDF. Never commit the caller's transaction.
+         procedure drain_queue is
+          pragma autonomous_transaction;
+          v_id inv_processing.test_id%type;
+          v_changed number;
+          v_code number;
+         begin
+          for job in (select test_id from inv_index_queue where attempts<3 order by queued_at fetch first 5 rows only) loop
+           begin
+            select test_id into v_id from inv_processing where test_id=job.test_id
+             and state='DONE' and history_hidden_at is null for update skip locked;
+            refresh_vectors(v_id,v_changed);
+            delete from inv_index_queue where test_id=v_id;
+            commit;
+           exception
+            when no_data_found then rollback;
+            when others then
+             v_code:=sqlcode;
+             rollback;
+             update inv_index_queue set attempts=attempts+1,last_error=v_code where test_id=job.test_id and attempts<3;
+             commit;
+           end;
+          end loop;
+         end;
+
+         procedure index_pdf(p_test_id varchar2,p_changed out number) is
+          v_id inv_processing.test_id%type;
+         begin
+          savepoint inv_before_index;
+          -- Serialize reindexing on the PDF. Caller controls commit and rollback.
+          select p.test_id into v_id from inv_processing p
+           where p.test_id=p_test_id and p.state='DONE' and p.history_hidden_at is null
+             and exists (select 1 from inv_access_files a where a.test_id=p.test_id and a.is_owner=1)
+           for update nowait;
+          refresh_vectors(v_id,p_changed);
+          delete from inv_index_queue where test_id=v_id;
+         exception when others then
+          rollback to inv_before_index;
+          raise;
+         end;
+
+         function search(p_query varchar2,p_min_score number default null,p_limit number default null,p_file varchar2 default null,p_single number default 0) return clob is
+          v_term varchar2(500 char);
+          v_normal varchar2(500 char);
+          v_identifier number:=0;
+          v_min number;
+          v_query vector;
+          v_config inv_rag_setting%rowtype;
+          v_result clob;
+         begin
+          if trim(p_query) is null or length(p_query)>500 or p_limit<>trunc(p_limit)
+             or p_limit not between 1 and 25 or p_min_score not between 0 and 1 then
+           raise_application_error(-20026,'Invalid evidence search parameters.');
+          end if;
+          select trim(p_query) into v_term from inv_access_actor;
+          select * into v_config from inv_rag_setting where id=1;
+          if v_config.model_name=c_cloud then
+           v_query:=remote_query(v_term);
+          else
+           select vector_embedding(INV_E5_SMALL_0A68DCD using 'query: '||v_term as data) into v_query from dual;
+          end if;
+          v_min:=nvl(p_min_score,v_config.min_score);
+          v_normal:=translate(lower(v_term),'áéíóúü','aeiouu');
+          if regexp_like(v_normal,'^[[:alnum:]]+(-[[:alnum:]]+)*$') and regexp_like(v_normal,'[[:digit:]]') then
+           v_identifier:=1;
+          end if;
+          -- All frequencies and candidate matches are local to the caller's visible scope.
+          with tokens as (
+           select distinct regexp_substr(v_normal,'[[:alnum:]]+(-[[:alnum:]]+)*',1,level) word
+           from dual connect by level<=regexp_count(v_normal,'[[:alnum:]]+(-[[:alnum:]]+)*')
+          ), terms as (
+           select word,case when regexp_like(word,'[[:digit:]]') and regexp_like(word,'[[:alpha:]]') then 1 else 0 end is_code
+           from tokens
+           where (length(word)>=3 or regexp_like(word,'[[:digit:]]'))
+            and word not in ('que','por','para','con','del','los','las','una','uno','unos','unas','como','cual',
+             'donde','cuando','cuanto','esta','este','the','and','for','what','which','from','with')
+          ), scored as (
+           select s.*,
+                  1-vector_distance(v.embedding,v_query,cosine) score,
+                  ' '||regexp_replace(translate(lower(s.text_value),'áéíóúü','aeiouu'),'[^[:alnum:]-]+',' ')||' ' body_terms,
+                  ' '||regexp_replace(translate(lower(s.filename),'áéíóúü','aeiouu'),'[^[:alnum:]-]+',' ')||' ' file_terms
+           from inv_search_source s join inv_active_vector v
+            on v.test_id=s.test_id and v.page_no=s.page_no and v.fragment_no=s.fragment_no
+               and v.model_name=v_config.model_name and v.content_hash=s.content_hash
+           where p_file is null or lower(s.filename)=lower(p_file)
+          ), matches as (
+           select s.document_ref,s.page_no,s.fragment_no,t.word,t.is_code,
+             case when instr(s.body_terms,' '||t.word||' ')>0 then 1 else 0 end in_body,
+             case when instr(s.file_terms,' '||t.word||' ')>0 then 1 else 0 end in_name
+           from scored s join terms t on (instr(s.body_terms,' '||t.word||' ')>0 or instr(s.file_terms,' '||t.word||' ')>0)
+          ), weights as (
+           select word,ln(1+(select count(distinct document_ref) from scored)/count(distinct document_ref)) idf
+           from matches group by word
+          ), docs as (
+           select document_ref,max(is_code*in_name) named,max(is_code) coded,sum(idf) doc_weight,
+                  count(*) matched_terms,listagg(word,' ') within group(order by word) matched_words
+           from (select distinct document_ref,word,in_name,is_code from matches) join weights using(word)
+           group by document_ref
+          ), passages as (
+           select document_ref,page_no,fragment_no,sum(idf*in_body) passage_weight
+           from matches join weights using(word) group by document_ref,page_no,fragment_no
+          ), candidates as (
+           select s.*,case when v_identifier=1 then
+                    case when instr(s.body_terms,' '||v_normal||' ')>0 then 1 else 0 end
+                  when instr(lower(s.text_value),lower(v_term))>0 then 1 else 0 end literal_hit,
+             row_number() over(partition by s.document_ref order by s.score desc,s.page_no,s.fragment_no) best_pos,
+             nvl(d.named,0) named,nvl(d.coded,0) coded,nvl(p.passage_weight,0) passage_weight,
+             d.matched_terms,d.matched_words,max(s.score) over(partition by s.document_ref) best_score,
+             nvl((d.doc_weight+nvl(p.passage_weight,0))/(select sum(idf) from weights),0) lexical
+           from scored s left join docs d on d.document_ref=s.document_ref
+            left join passages p on p.document_ref=s.document_ref and p.page_no=s.page_no and p.fragment_no=s.fragment_no
+          ), peers as (
+           -- Detect a broad match shared by the entire visible template.
+           select candidates.*,
+             count(distinct document_ref) over(partition by version_id) copies,
+             min(best_score) over(partition by version_id) weakest,
+             count(distinct nvl(matched_words,' ')) over(partition by version_id) signatures
+           from candidates
+          ), leading_template as (
+           -- Each visible PDF votes once. Restrict only a single-document discovery,
+           -- never a comparison, a scoped filename search or a numeric reference.
+           select version_id from (
+            select version_id, dense_rank() over(order by avg(best_score) desc) family_rank
+            from peers where p_single=1 and p_file is null and best_pos=1 group by version_id
+           ) where family_rank=1
+          ), template_words as (
+           select distinct p.document_ref,m.word
+           from peers p join leading_template l on l.version_id=p.version_id
+            join matches m on m.document_ref=p.document_ref and m.page_no=p.page_no and m.fragment_no=p.fragment_no
+           where p.copies>1 and (select count(*) from leading_template)=1
+          ), exact_coverage as (
+           select min(document_ref) document_ref
+           from docs
+           where matched_terms>1 and matched_terms=(select count(distinct word) from template_words)
+             and document_ref in (select document_ref from template_words)
+             and not exists (select 1 from terms t where regexp_like(t.word,'[[:digit:]]'))
+           having count(*)=1
+          ), anchored as (
+           select e.document_ref from exact_coverage e
+           where exists (select 1 from peers p where p.document_ref=e.document_ref
+            and (p.score=(select max(score) from peers) or p.lexical=(select max(lexical) from peers)))
+          ), fused as (
+           select peers.*,
+             row_number() over(partition by named,literal_hit,coded order by score+lexical desc,score desc,document_ref,page_no,fragment_no) hybrid_pos,
+             row_number() over(order by score desc,document_ref,page_no,fragment_no) vector_pos
+           from peers
+           where (not exists (select 1 from anchored)
+                  or document_ref in (select document_ref from anchored))
+             and (literal_hit=1 or score>=v_min
+             or (named=1 and best_pos=1)
+             or (passage_weight>0 and (coded=1 or matched_terms=(select count(*) from terms)
+                 or (best_score>=v_min and matched_terms>1) or exists (select 1 from anchored))))
+          ), ranked as (
+           -- Keep the semantic leader alongside the hybrid leader, after exact references.
+           select fused.*,row_number() over(order by named desc,literal_hit desc,coded desc,
+             case when hybrid_pos=1 then 1 when vector_pos=1 and score>=v_min then 2 else 3 end,hybrid_pos) pos
+           from fused
+          ), reviewed as (
+           -- With no discriminating coverage, require agreement on the leading passage.
+           select ranked.*,max(case when pos=1 and copies>1 and weakest>=v_min
+             and signatures=1 and nvl(matched_terms,0)<(select count(*) from terms)
+             and exists (select 1 from weights)
+             and coded=0 and literal_hit=0 and (passage_weight=0 or vector_pos<>1)
+             then 1 else 0 end) over() ambiguous
+           from ranked
+          )
+          select json_arrayagg(json_object('document' value document_ref,'version' value version_id,
+            'generation' value generation,'page' value page_no,'endPage' value end_page,'fragment' value fragment_no,
+            'method' value method,'text' value text_value,'box' value evidence_box format json,
+            'literal' value literal_hit,'score' value round(score,6),
+            'matchType' value case when literal_hit=1 then 'literal' when named=1 then 'filename'
+              when passage_weight=0 then 'vector' when score>=v_min then 'hybrid' else 'lexical' end returning clob)
+            order by pos returning clob) into v_result from reviewed where ambiguous=0 and pos<=nvl(p_limit,v_config.max_hits);
+          return coalesce(v_result,to_clob('[]'));
+         exception when no_data_found then return to_clob('[]');
+         end;
+        end;
+        /`;
+          InvoiceEditor.queryGuide({search:false});
+          const root = document.querySelector(".inv-select-layout");
+          const get = id => root.querySelector("#rag-" + id);
+          const provider = get("provider"), score = get("score"), limit = get("limit");
+          const chars = get("chars"), overlap = get("overlap");
+          const save = get("save"), status = get("status"), confirm = get("confirm");
+          const profile = get("profile"), index = get("index");
+          const load = get("load");
+          let current, busy = false, pending;
+          function selectedModel() {
+            return provider.value === "local" ? current?.localModel : current?.cloudModel;
+          }
+          function validate() {
+            overlap.max = String(Math.floor(Number(chars.value) / 4));
+            const changed = current && (chars.valueAsNumber !== current.passageChars ||
+              overlap.valueAsNumber !== current.overlapChars || (selectedModel() !== current.model ||
+              score.valueAsNumber !== current.score || limit.valueAsNumber !== current.limit));
+            save.disabled = busy || !changed || !selectedModel() || !score.validity.valid || !limit.validity.valid ||
+              !chars.validity.valid || !overlap.validity.valid;
+            get("refresh").disabled = busy;
+            get("fields").disabled = busy || !current;
+            load.disabled = busy || !current || !!current.localModel;
+            const ref = current?.nativeIndex;
+            const locked = busy || !ref?.managed;
+            const ready = current?.inference?.DIMENSIONS === 384;
+            const compatible = ready && ref?.model === "database:" + current.localModel;
+            const access = current?.accessCheck;
+            const protectedIndex = access?.PIPELINE === "STOPPED" && access.ACCESS_POLICIES === 1;
+            profile.disabled = locked || (!ref.status && !ready);
+            index.disabled = locked || (ref.indexStatus !== "ENABLED" &&
+              (!compatible || ref.status !== "ENABLED" || (ref.indexStatus ? !protectedIndex : current.stageReady !== 2)));
+          }
+          function badge(id, value, label) {
+            const tag = get(id);
+            tag.dataset.state = value || "";
+            tag.textContent = label || (value ? value[0] + value.slice(1).toLowerCase() : "Missing");
+          }
+          function action(button, name, state, create) {
+            button.hidden = false;
+            button.textContent = state ? (state === "ENABLED" ? "Disable" : "Enable") : create;
+            button.setAttribute("aria-label", button.textContent + " " + name);
+          }
+          function setupIssue(data) {
+            const ref = data.nativeIndex, access = data.accessCheck;
+            if (!data.localModel) return "Follow steps 1 and 2 in Query to upload and register the local model.";
+            if (data.inference?.DIMENSIONS !== 384) return "Check the model output in Query, step 2.";
+            if (!ref.managed) return "The index uses a different profile. Check the binding in Query before editing.";
+            if (!ref.status) return "Create the embedding profile using the registered model.";
+            if (ref.model !== "database:" + data.localModel) return "Check the embedding model linked to this profile in Query, step 3.";
+            if (ref.status === "DISABLED") return "Enable the profile before creating or reactivating its index.";
+            if (!ref.indexStatus) return data.stageReady === 2 ? "Check that the staging directory is empty before creating the index." :
+              "Temporary staging access is required. See step 4 in Query, then refresh.";
+            if (Number(ref.dimensions) !== data.inference.DIMENSIONS) return "The index dimensions differ from the model output. See step 4 in Query.";
+            if (access?.PIPELINE !== "STOPPED" || access.ACCESS_POLICIES !== 1)
+              return "Access setup required. Ask the database administrator to verify step 4 before using RAG.";
+            return "";
+          }
+          function renderSetup(data) {
+            const ref = data.nativeIndex, dim = data.inference?.DIMENSIONS;
+            provider.options[1].textContent = "OCI Generative AI · " + data.cloudModel;
+            get("local").textContent = data.localModel || "—";
+            get("dimensions").textContent = dim ? dim + " dimensions" : "";
+            badge("registration", data.localModel ? "DONE" : null, data.localModel ? "Registered" : "Missing");
+            load.hidden = !!data.localModel;
+            get("profile-name").textContent = ref.status ? ref.profile : "—";
+            get("index-name").textContent = ref.indexStatus ? ref.name : "—";
+            badge("state", ref.status);
+            badge("index-status", ref.indexStatus);
+            action(profile, ref.profile, ref.status, "Create profile");
+            action(index, ref.name, ref.indexStatus, "Create index");
+            get("access").textContent = setupIssue(data);
+          }
+          const progress = {list:"", load:"Checking local model…", profile:"Creating profile…",
+            index:"Creating index…", enable:"Enabling profile…", disable:"Disabling profile…", save:"Checking search settings…",
+            enable_index:"Enabling index…", disable_index:"Disabling index…"};
+          const done = {list:"", load:"Model registered.", profile:"Profile created.", index:"Index created. Verify access in Query.",
+            enable:"Profile enabled.", disable:"Profile disabled.", save:"Settings saved.",
+            enable_index:"Index enabled.", disable_index:"Index disabled."};
+          async function request(action, approved = false) {
+            if (busy) return;
+            const args = {x01:action};
+            if (action === "save") Object.assign(args, {x02:selectedModel(), x03:String(score.valueAsNumber),
+              x04:limit.value, x05:approved ? "Y" : "N", x06:chars.value, x07:overlap.value});
+            else if (action !== "load" && action !== "list") args.x02 = current.nativeIndex.version;
+            busy = true;
+            validate();
+            root.setAttribute("aria-busy", "true");
+            status.textContent = progress[action];
+            try {
+              const data = await apex.server.process("AI_ACTION", args, {timeout:240000, error() {}});
+              if (!data?.model || !data.nativeIndex || (action === "load" && !data.localModel)) throw Error();
+              if (!current || action === "save" || action === "list") {
+                provider.value = data.model === data.cloudModel ? "cloud" : "local";
+                score.value = data.score;
+                limit.value = data.limit;
+                chars.value = data.passageChars;
+                overlap.value = data.overlapChars;
+              }
+              current = data;
+              renderSetup(data);
+              status.textContent = done[action];
+            } catch {
+              status.textContent = "Could not confirm this step. Refresh and check the prerequisites in Query before retrying.";
+            } finally {
+              busy = false;
+              root.removeAttribute("aria-busy");
+              validate();
+            }
+          }
+          function review(action, title, message, label) {
+            pending = action;
+            get("confirm-title").textContent = title;
+            get("confirm-text").textContent = message;
+            get("approve").textContent = label;
+            confirm.showModal();
+          }
+          provider.onchange = validate;
+          get("fields").oninput = validate;
+          save.onclick = () => {
+            if (provider.value === "cloud") review("save", "Use OCI Generative AI?",
+              "OCI Generative AI will receive text from existing and future PDFs and search queries to generate embeddings for all users. Usage charges may apply.", "Save and use OCI");
+            else request("save");
+          };
+          profile.onclick = () => {
+            const ref = current.nativeIndex;
+            if (!ref.status) return review("profile", "Create " + ref.profile + "?", "Use the registered local model for native RAG.", "Create profile");
+            if (ref.status === "DISABLED") return review("enable", "Enable " + ref.profile + "?", "Restore access to the embedding profile.", "Enable");
+            review("disable", "Disable " + ref.profile + "?",
+              "Operations that use this profile may fail. The index and its assignments will be preserved.", "Disable");
+          };
+          index.onclick = () => {
+            const ref = current.nativeIndex;
+            if (!ref.indexStatus) return review("index", "Create " + ref.name + "?",
+              "Oracle will initialize the index with a sample file. An administrator must verify access before use.", "Create index");
+            if (ref.indexStatus === "DISABLED") return review("enable_index", "Enable " + ref.name + "?",
+              "Restore native RAG access to this index for authorized requests.", "Enable");
+            review("disable_index", "Disable " + ref.name + "?",
+              "Native RAG tools that use this index will be unavailable until you enable it again.", "Disable");
+          };
+          get("cancel").onclick = () => confirm.close();
+          get("approve").onclick = () => {
+            if (!confirm.open || busy) return;
+            confirm.close();
+            request(pending, pending === "save");
+          };
+          load.onclick = () => request("load");
+          get("refresh").onclick = () => {
+            if (!save.disabled)
+              review("list", "Refresh settings?", "Unsaved changes will be discarded.", "Refresh");
+            else request("list");
+          };
+          request("list");
+        })();
+        ```
+    }
+    region select_ai_rag (
+        name: Vector Search
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <div class="inv-select-layout" id="inv-query-layout">
+              <section class="inv-settings-block" aria-labelledby="rag-title">
+                <header class="inv-settings-heading">
+                  <h2 id="rag-title">Vector Search</h2>
+                  <div class="rag-actions">
+                    <button type="button" class="t-Button t-Button--icon t-Button--noLabel" id="rag-refresh" disabled
+                      title="Refresh" aria-label="Refresh">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                        <path d="M21 3v5h-5" />
+                        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                        <path d="M8 16H3v5" />
+                      </svg>
+                    </button>
+                    <button type="button" class="t-Button t-Button--hot" id="rag-save" disabled>Save</button>
+                  </div>
+                </header>
+                <div class="inv-settings-body inv-scroll-frame" id="rag-setup">
+                  <div id="rag-status" role="status"></div>
+                  <fieldset id="rag-fields" disabled aria-label="Search settings">
+                    <label class="inv-inset-label"><span>Embedding provider and model</span>
+                      <select id="rag-provider" class="selectlist apex-item-select">
+                        <option value="local">Local · Multilingual E5 Small</option>
+                        <option value="cloud">OCI Generative AI</option>
+                      </select>
+                    </label>
+                    <label class="inv-inset-label"><span>Minimum similarity (0–1)</span>
+                      <input type="number" class="text_field apex-item-text" id="rag-score" min="0" max="1" step="0.01" required>
+                    </label>
+                    <label class="inv-inset-label"><span>Maximum passages (1–25)</span>
+                      <input type="number" class="text_field apex-item-text" id="rag-limit" min="1" max="25" step="1" required>
+                    </label>
+                    <label class="inv-inset-label"><span>Passage length (200–1,000 characters)</span>
+                      <input type="number" class="text_field apex-item-text" id="rag-chars" min="200" max="1000" step="1" required aria-describedby="rag-size-note">
+                    </label>
+                    <label class="inv-inset-label"><span>Overlap (characters)</span>
+                      <input type="number" class="text_field apex-item-text" id="rag-overlap" min="0" step="1" required aria-describedby="rag-size-note">
+                    </label>
+                  </fieldset>
+                  <p id="rag-size-note">Hybrid search combines keywords and references with semantic similarity. Changing length or overlap reindexes Document PDFs from saved text. Long blocks can overlap by up to 25%.</p>
+                  <section id="rag-native" aria-labelledby="rag-native-title">
+                    <h3 id="rag-native-title">Native RAG</h3>
+                    <table id="rag-registry" aria-labelledby="rag-native-title">
+                      <thead><tr><th scope="col">Component</th><th scope="col">Registered name</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                      <tbody>
+                        <tr>
+                          <th scope="row">Local model</th>
+                          <td><span id="rag-local"></span><span id="rag-dimensions"></span></td>
+                          <td><span id="rag-registration" class="inv-history-status"></span></td>
+                          <td><button type="button" id="rag-load" class="t-Button" hidden disabled>Load model</button></td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Embedding profile</th>
+                          <td id="rag-profile-name"></td>
+                          <td><span id="rag-state" class="inv-history-status"></span></td>
+                          <td><button type="button" id="rag-profile" class="t-Button" disabled hidden></button></td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Vector index</th>
+                          <td id="rag-index-name"></td>
+                          <td><span id="rag-index-status" class="inv-history-status"></span></td>
+                          <td><button type="button" id="rag-index" class="t-Button" disabled hidden></button></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <p id="rag-access" role="status"></p>
+                  </section>
+                  <dialog id="rag-confirm" class="inv-batch-dialog" data-review aria-labelledby="rag-confirm-title" aria-describedby="rag-confirm-text">
+                    <div class="inv-batch-dialog-body">
+                      <h2 id="rag-confirm-title"></h2>
+                      <p id="rag-confirm-text"></p>
+                      <div class="inv-review-actions">
+                        <button type="button" class="t-Button" id="rag-cancel" autofocus>Cancel</button>
+                        <button type="button" class="t-Button t-Button--hot" id="rag-approve">Save and use OCI</button>
+                      </div>
+                    </div>
+                  </dialog>
+                </div>
+              </section>
+              <aside class="inv-settings-block inv-query-guide" aria-labelledby="rag-guide">
+                <header class="inv-settings-heading">
+                  <h2 id="rag-guide">Query</h2>
+                  <button type="button" id="inv-toggle-steps" class="t-Button" aria-label="Expand all steps" title="Expand all steps" aria-controls="inv-query-steps" aria-expanded="false"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path data-expand d="m7 10 5-5 5 5m-10 4 5 5 5-5"/><path data-collapse d="m7 5 5 5 5-5m-10 14 5-5 5 5"/></svg></button>
+                </header>
+                <div id="inv-query-steps" class="inv-settings-body inv-scroll-frame" tabindex="0" role="region" aria-labelledby="rag-guide">
+                  <details><summary>1. Download and upload the model</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <h3 class="rag-substep">1.1 Download the model archive</h3>
+                    <p><strong>Local user</strong> · Skip to step 2 if already registered. In <a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/vecse/import-pretrained-models-onnx-format-vector-generation-database.html" target="_blank" rel="noopener noreferrer">Oracle’s ONNX model catalog</a>, copy the ZIP link for <code>multilingual_e5_small</code>. Run these Python 3.11 scripts in the same empty folder. Paste the link only at the private prompt.</p>
+                    <pre data-language="Python">from getpass import getpass
+            from http.client import HTTPSConnection
+            from shutil import copyfileobj
+            from urllib.parse import urlsplit
+
+            name = 'multilingual_e5_small_augmented.zip'
+            url = urlsplit(getpass('Oracle ZIP link: '))
+            if (url.scheme != 'https' or
+                url.hostname != 'adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com' or
+                not url.path.endswith('/' + name)):
+                raise ValueError('Check the catalog link')
+            conn = HTTPSConnection(url.hostname, timeout=120)
+            try:
+                conn.request('GET', url.path)
+                with conn.getresponse() as response:
+                    if response.status != 200:
+                        raise RuntimeError(response.status)
+                    with open(name, 'xb') as out:
+                        copyfileobj(response, out)
+            finally:
+                conn.close()</pre>
+                    <h3 class="rag-substep">1.2 Verify and extract the ONNX file</h3>
+                    <p><strong>Local user</strong> · Keep the ZIP and license. This checks the file size and SHA-256 against the revision approved for this installation.</p>
+                    <pre data-language="Python">from hashlib import sha256
+            from zipfile import ZipFile
+
+            name = 'multilingual_e5_small.onnx'
+            expected = '3edf789dad194922c6131dce3b4435d9541dfa4abfaea5f6a6a6f1d6dbf2bbf2'
+            with ZipFile('multilingual_e5_small_augmented.zip') as z:
+                if z.getinfo(name).file_size != 123021105:
+                    raise ValueError('Unexpected size')
+                data = z.read(name)
+                if sha256(data).hexdigest() != expected:
+                    raise ValueError('Unexpected SHA-256')
+                with open(name, 'xb') as out:
+                    out.write(data)</pre>
+                    <h3 class="rag-substep">1.3 Find the upload destination</h3>
+                    <p><strong>APEX user</strong> · Requires <code>ADMIN</code> in the app. <code>INV_APEX</code> calls the check as <code>INV_DATA</code>. Copy both values, including the full object path.</p>
+                    <pre data-check="model_storage">select regexp_substr(object_base_url,
+                     '/b/([^/]+)/o/$', 1, 1, null, 1) as bucket_name,
+                   source_prefix || 'models/multilingual_e5_small.onnx' as object_name
+            from inv_settings
+            where id = 1</pre>
+                    <h3 class="rag-substep">1.4 Upload and verify the object</h3>
+                    <p><strong>OCI user</strong> · Use the OCI Python SDK and a profile in the deployment region with create and inspect access to the private bucket. This script checks the checksum on upload and preserves existing objects. The database resource principal needs read access for step 2.</p>
+                    <pre data-language="Python">from base64 import b64encode
+            import oci
+
+            cfg = oci.config.from_file(profile_name=input('OCI profile: ').strip())
+            client = oci.object_storage.ObjectStorageClient(cfg)
+            ns = client.get_namespace().data
+            bucket = input('BUCKET_NAME: ').strip()
+            key = input('OBJECT_NAME: ').strip()
+            digest = bytes.fromhex('3edf789dad194922c6131dce3b4435d9541dfa4abfaea5f6a6a6f1d6dbf2bbf2')
+            with open('multilingual_e5_small.onnx', 'rb') as f:
+                result = client.put_object(ns, bucket, key, f,
+                    if_none_match='*', opc_checksum_algorithm='SHA256',
+                    opc_content_sha256=b64encode(digest).decode())
+            info = client.head_object(ns, bucket, key,
+                if_match=result.headers['etag'])
+            if int(info.headers['content-length']) != 123021105:
+                raise ValueError('Unexpected object size')
+            print('Verified', bucket, key)</pre>
+                    </div></div>
+                  </details>
+                  <details><summary>2. Register and verify the local model</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <h3 class="rag-substep">2.1 Start registration</h3>
+                    <p>With the APEX ADMIN permission, choose <strong>Native RAG → Local model → Load model</strong> if missing. INV_APEX calls the procedure below without a database ADMIN login.</p>
+                    <pre>begin
+              inv_data.inv_ai_console.load_local_model;
+            end;
+            /</pre>
+                    <h3 class="rag-substep">2.2 Validate and register the ONNX file</h3>
+                    <p>The procedure runs with the rights of its owner, <code>INV_DATA</code>. It keeps any existing registration. Both blocks are for reference.</p>
+                    <p>DBMS_CLOUD.GET_OBJECT reads the model using the database resource principal. Oracle verifies size and SHA-256 before registering INV_E5_SMALL_0A68DCD.</p>
+                    <pre data-install>declare
+              model_blob blob;
+              uri varchar2(4000);
+              existing number;
+            begin
+              if sys_context('USERENV','CURRENT_USER') &lt;&gt; 'INV_DATA' then
+                raise_application_error(-20001, 'Use INV_DATA');
+              end if;
+              select count(*) into existing
+              from user_mining_models
+              where model_name = 'INV_E5_SMALL_0A68DCD';
+              if existing &gt; 0 then return; end if;
+
+              select object_base_url || source_prefix ||
+                     'models/multilingual_e5_small.onnx'
+              into uri from inv_settings where id = 1;
+
+              model_blob := dbms_cloud.get_object(
+                credential_name =&gt; 'OCI$RESOURCE_PRINCIPAL',
+                object_uri =&gt; uri);
+              if model_blob is null or
+                 dbms_lob.getlength(model_blob) &lt;&gt; 123021105 or
+                 dbms_crypto.hash(model_blob,
+                   dbms_crypto.hash_sh256) &lt;&gt; hextoraw(
+                   '3edf789dad194922c6131dce3b4435d95' ||
+                   '41dfa4abfaea5f6a6a6f1d6dbf2bbf2') then
+                raise_application_error(-20002, 'Invalid ONNX');
+              end if;
+              dbms_vector.load_onnx_model(
+                model_name =&gt; 'INV_E5_SMALL_0A68DCD',
+                model_data =&gt; model_blob);
+            end;
+            /</pre>
+                    <h3 class="rag-substep">2.3 Check registration</h3>
+                    <p><strong>Run</strong> checks the <code>INV_DATA</code> model catalog. Expect one row with <code>EMBEDDING</code>. An empty result means the model is missing.</p>
+                    <pre data-check="registration">select model_name, mining_function
+            from user_mining_models
+            where model_name = 'INV_E5_SMALL_0A68DCD'</pre>
+                    <h3 class="rag-substep">2.4 Check inference</h3>
+                    <p><strong>Run</strong> tests the model locally in <code>INV_DATA</code>. The model defines the output size. The index must use the same 384 dimensions.</p>
+                    <pre data-check="dimensions">select vector_dimension_count(
+              vector_embedding(INV_E5_SMALL_0A68DCD
+              using 'query: documento' as data)) as dimensions
+            from dual</pre>
+                    </div></div>
+                  </details>
+                  <details><summary>3. Configure the embedding profile</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <h3 class="rag-substep">3.1 Start profile creation</h3>
+                    <p>With the APEX ADMIN permission, choose <strong>Create profile</strong> if missing. The console checks the version through INV_APEX before calling INV_DATA.</p>
+                    <pre>begin
+              inv_vector_setup('profile');
+            end;
+            /</pre>
+                    <h3 class="rag-substep">3.2 Create the embedding profile</h3>
+                    <p><strong>Database user</strong> · <code>INV_DATA</code></p>
+                    <p>This standalone version of the profile branch in <code>register_native_rag.sql</code> checks the 384 dimensions and creates <code>INV_NATIVE_EMBED</code> only if missing. The call above and the block below describe the same action.</p>
+                    <p>Connection attributes come from <code>INV_QUERY_AGENT</code>. The generation model comes from <code>INV_QUERY_SETTING</code>. The <code>database:</code> prefix binds the embedding model to local E5.</p>
+                    <pre data-setup="profile">declare
+             attrs json_object_t:=json_object_t();
+             n number;
+             model_ varchar2(255);
+             procedure configure(name_ varchar2) is
+             begin
+              select count(*) into n from user_cloud_ai_profiles where profile_name=name_;
+              if n=0 then
+               dbms_cloud_ai.create_profile(name_,attrs.to_clob());
+              end if;
+             end;
+            begin
+             execute immediate q'~select vector_dimension_count(vector_embedding(INV_E5_SMALL_0A68DCD using 'query: documento' as data)) from dual~' into n;
+             if n is null or n&lt;&gt;384 then raise_application_error(-20061,'Check the E5 output dimension.'); end if;
+             for a in (select lower(attribute_name) k,dbms_lob.substr(attribute_value,1024) val
+               from user_cloud_ai_profile_attributes where profile_name='INV_QUERY_AGENT'
+                and lower(attribute_name) in ('provider','credential_name','oci_compartment_id','region')) loop
+              attrs.put(a.k,a.val);
+             end loop;
+             select model_id into model_ from inv_query_setting where id=1;
+             attrs.put('model',model_);
+             attrs.put('temperature',0);
+             attrs.put('conversation',false);
+             attrs.put('max_tokens',1350);
+             attrs.put('embedding_model','database:INV_E5_SMALL_0A68DCD');
+             configure('INV_NATIVE_EMBED');
+            end;
+            /</pre>
+                    <h3 class="rag-substep">3.3 Verify the model and status</h3>
+                    <p><strong>Run</strong> checks the catalog as <code>INV_DATA</code>. Look for <code>ENABLED</code> and <code>database:INV_E5_SMALL_0A68DCD</code>. An empty result means the profile is missing.</p>
+                    <pre data-check="profile_setup">select p.profile_name, p.status,
+                   dbms_lob.substr(a.attribute_value,256) as embedding_model
+            from user_cloud_ai_profiles p
+            left join user_cloud_ai_profile_attributes a
+              on a.profile_name = p.profile_name
+             and a.attribute_name = 'embedding_model'
+            where p.profile_name = 'INV_NATIVE_EMBED'</pre>
+                    <p>Use <strong>Enable</strong> or <strong>Disable</strong> in the profile row and repeat the check. The index requires this profile to be enabled. The RAG tool uses a separate generation profile.</p>
+                    </div></div>
+                  </details>
+                  <details><summary>4. Set up the vector index</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <h3 class="rag-substep">4.1 Prepare an empty staging directory</h3>
+                    <p><strong>Database user</strong> · <code>ADMIN</code></p>
+                    <p>Only prepare the directory for a missing index. Create it if absent and verify it is empty and dedicated to this operation. Grant temporary write access to <code>INV_DATA</code> for the sample file.</p>
+                    <pre>-- Only if the directory does not exist
+            create directory INV_RAG_STAGE as 'inv_rag_stage';
+            grant read, write on directory INV_RAG_STAGE to INV_DATA;</pre>
+                    <h3 class="rag-substep">4.2 Start index creation</h3>
+                    <p>With the APEX ADMIN permission, choose <strong>Refresh</strong> then <strong>Create index</strong>. The console checks the version and profile through INV_APEX before calling INV_DATA.</p>
+                    <pre>begin
+              inv_vector_setup('index');
+            end;
+            /</pre>
+                    <h3 class="rag-substep">4.3 Create the vector index</h3>
+                    <p><strong>Database user</strong> · <code>INV_DATA</code></p>
+                    <p>This standalone version of the index branch in <code>register_native_rag.sql</code> shows what the call above does. It requires the enabled profile from step 3 and rejects an existing index.</p>
+                    <p>Oracle creates <code>INV_NATIVE_RAG_IDX</code> from a temporary text sample. The installer removes the file, stops automatic ingestion and clears the sample vectors. The chat supplies authorized passages for each request.</p>
+                    <pre data-setup="index">declare
+             p_step constant varchar2(5):='index';
+             n number;
+             f utl_file.file_type;
+            begin
+             execute immediate q'~select vector_dimension_count(vector_embedding(INV_E5_SMALL_0A68DCD using 'query: documento' as data)) from dual~' into n;
+             if n is null or n&lt;&gt;384 then raise_application_error(-20061,'Check the E5 output dimension.'); end if;
+             select count(*) into n from user_cloud_ai_profiles p join user_cloud_ai_profile_attributes a
+              on p.profile_name=a.profile_name and a.attribute_name='embedding_model'
+              where p.profile_name='INV_NATIVE_EMBED' and (p.status='ENABLED' or p_step='install')
+                and dbms_lob.substr(a.attribute_value,256)='database:INV_E5_SMALL_0A68DCD';
+             if n&lt;&gt;1 then raise_application_error(-20061,'Check the embedding profile.'); end if;
+             select count(*) into n from user_cloud_vector_indexes where index_name='INV_NATIVE_RAG_IDX';
+             if n&lt;&gt;0 and p_step='index' then raise_application_error(-20042,'Index already exists.'); end if;
+             if n=0 then
+              select count(*) into n from table(dbms_cloud.list_files('INV_RAG_STAGE'));
+              if n&lt;&gt;0 then raise_application_error(-20061,'Use an empty dedicated staging directory.'); end if;
+              -- Bootstrap the managed index with a single non-document file.
+              f:=utl_file.fopen('INV_RAG_STAGE','probe.txt','w');
+              utl_file.put_line(f,'Initialization of the document evidence index.');
+              utl_file.fclose(f);
+              begin
+               dbms_cloud_ai.create_vector_index(index_name=&gt;'INV_NATIVE_RAG_IDX',
+               attributes=&gt;json_object('vector_db_provider' value 'oracle',
+                'location' value 'INV_RAG_STAGE:probe.txt','profile_name' value 'INV_NATIVE_EMBED',
+                'object_storage_credential_name' value 'OCI$RESOURCE_PRINCIPAL',
+                'vector_dimension' value 384,'match_limit' value 48),wait_for_completion=&gt;true);
+              exception when others then
+               utl_file.fremove('INV_RAG_STAGE','probe.txt');
+               raise;
+              end;
+              utl_file.fremove('INV_RAG_STAGE','probe.txt');
+             end if;
+             select count(*) into n from user_cloud_pipelines
+              where pipeline_name='INV_NATIVE_RAG_IDX$VECPIPELINE' and status='STARTED';
+             if n=1 then
+              dbms_cloud_pipeline.stop_pipeline(pipeline_name=&gt;'INV_NATIVE_RAG_IDX$VECPIPELINE');
+             end if;
+             select count(*) into n from user_cloud_pipelines
+              where pipeline_name='INV_NATIVE_RAG_IDX$VECPIPELINE' and status='STOPPED';
+             if n&lt;&gt;1 then raise_application_error(-20061,'Check the vector pipeline.'); end if;
+             execute immediate q'~delete from inv_native_rag_idx$vectab v where v.attributes.object_name.string()='probe.txt'~';
+             execute immediate 'select count(*) from inv_native_rag_idx$vectab' into n;
+             if n&lt;&gt;0 then raise_application_error(-20061,'Unexpected persistent vector rows.'); end if;
+             commit;
+            end;
+            /</pre>
+                    <h3 class="rag-substep">4.4 Remove temporary write access</h3>
+                    <p><strong>Database user</strong> · <code>ADMIN</code></p>
+                    <p>Revoke the temporary grant even if index creation fails. Keep read access. Continue only after successful creation.</p>
+                    <pre>revoke write on directory INV_RAG_STAGE from INV_DATA;</pre>
+                    <h3 class="rag-substep">4.5 Protect access to passages</h3>
+                    <p><strong>Database user</strong> · <code>ADMIN</code></p>
+                    <p>Compile INV_RAG_SCOPE from native_rag.sql as INV_DATA first. The rag_policy.sql script requires an empty vector table and verifies the installed policy.</p>
+                    <pre data-setup="policy">declare
+             -- Run as ADMIN after compiling INV_DATA.INV_RAG_SCOPE. Keep DBMS_RLS private.
+             n number;
+            begin
+             select count(*) into n from inv_data.inv_native_rag_idx$vectab;
+             if n&lt;&gt;0 then raise_application_error(-20061,'Check pending or abandoned vector rows before enabling RAG.'); end if;
+             select count(*) into n from dba_policies
+             where object_owner='INV_DATA' and object_name='INV_NATIVE_RAG_IDX$VECTAB' and policy_name='INV_RAG_TURN';
+             if n=0 then
+              dbms_rls.add_policy(object_schema=&gt;'INV_DATA',object_name=&gt;'INV_NATIVE_RAG_IDX$VECTAB',
+                policy_name=&gt;'INV_RAG_TURN',function_schema=&gt;'INV_DATA',policy_function=&gt;'INV_RAG_SCOPE.PREDICATE',
+                statement_types=&gt;'SELECT',policy_type=&gt;dbms_rls.dynamic);
+             end if;
+             select count(*) into n from dba_policies
+             where object_owner='INV_DATA' and object_name='INV_NATIVE_RAG_IDX$VECTAB' and policy_name='INV_RAG_TURN'
+               and pf_owner='INV_DATA' and package='INV_RAG_SCOPE' and function='PREDICATE' and enable='YES' and sel='YES'
+                 and del='NO' and ins='NO' and upd='NO' and policy_type='DYNAMIC';
+             if n&lt;&gt;1 then raise_application_error(-20061,'Unexpected vector access policy.'); end if;
+            end;
+            /</pre>
+                    <h3 class="rag-substep">4.6 Verify the index and profile</h3>
+                    <p>Expect INV_NATIVE_RAG_IDX, ENABLED, INV_NATIVE_EMBED and 384 dimensions. Use <strong>Enable</strong> or <strong>Disable</strong> to change the index status.</p>
+                    <pre data-check="index_setup">select i.index_name, i.status,
+                   dbms_lob.substr(p.attribute_value,128) as profile_name,
+                   dbms_lob.substr(d.attribute_value,8) as dimensions
+            from user_cloud_vector_indexes i
+            left join user_cloud_vector_index_attributes p
+              on p.index_id = i.index_id and p.attribute_name = 'profile_name'
+            left join user_cloud_vector_index_attributes d
+              on d.index_id = i.index_id and d.attribute_name = 'vector_dimension'
+            where i.index_name = 'INV_NATIVE_RAG_IDX'</pre>
+                    <h3 class="rag-substep">4.7 Verify the pipeline and access policy</h3>
+                    <p><strong>Run</strong> checks both objects as <code>INV_DATA</code>. Before using RAG, confirm the pipeline is <code>STOPPED</code> and the matching policy count is <code>1</code>. Leave automatic ingestion stopped.</p>
+                    <pre data-check="index_access">select (select status from user_cloud_pipelines
+                    where pipeline_name = 'INV_NATIVE_RAG_IDX$VECPIPELINE') as pipeline,
+                   (select count(*) from user_policies
+                    where object_name = 'INV_NATIVE_RAG_IDX$VECTAB'
+                      and policy_name = 'INV_RAG_TURN' and enable = 'YES'
+                      and pf_owner = 'INV_DATA' and package = 'INV_RAG_SCOPE'
+                      and function = 'PREDICATE' and policy_type = 'DYNAMIC'
+                      and sel = 'YES' and del = 'NO' and ins = 'NO'
+                      and upd = 'NO') as access_policies
+            from dual</pre>
+                    </div></div>
+                  </details>
+                  <details><summary>5. Configure passage search</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <h3 class="rag-substep">5.1 Prepare the passage tables and views</h3>
+                    <p><strong>Database user</strong> · <code>INV_DATA</code></p>
+                    <p>Prepare access views and E5 first. Generate <code>python scripts/document_passages.py &gt; passages.sql</code> in UTF-8 and run it as ADMIN with F5 after each formatter change. Then install the private document_evidence.sql objects below as INV_DATA.</p>
+                    <pre data-setup="schema"></pre>
+                    <h3 class="rag-substep">5.2 Install the passage search package</h3>
+                    <p><strong>Database user</strong> · <code>INV_DATA</code></p>
+                    <p>A model change queues all visible, completed Direct PDFs. Length and overlap changes queue Document PDFs only. SEARCH requires matching content hashes.</p>
+                    <p>Local E5 uses 384 dimensions. Cohere Embed 4 uses 1536 in a separate cache. An OCI administrator must allow regional inference for the database resource principal. This setting leaves the native index in step 4 unchanged.</p>
+                    <pre data-setup="package"></pre>
+                    <h3 class="rag-substep">5.3 Save the provider and search limits</h3>
+                    <p><strong>APEX user</strong> · Application permission <code>ADMIN</code>. <strong>Database call</strong> · <code>INV_APEX</code> → <code>INV_DATA</code></p>
+                    <p>Hybrid search ranks exact references, keywords and semantic matches. Minimum similarity applies to vector matches. Lexical matches may score below it. Confirm OCI use before sending queries and passages from existing and future PDFs.</p>
+                    <p><strong>Save</strong> passes the model, threshold, limit, consent, length and overlap to INV_DATA through the INV_APEX callback (g_x02–g_x07).</p>
+                    <pre data-setup="save">declare
+              reply clob;
+            begin
+              inv_data.inv_ui.require_permission('ADMIN');
+              if not regexp_like(apex_application.g_x03,'^(0([.][0-9]{1,2})?|1([.]0{1,2})?)$')
+                 or not regexp_like(apex_application.g_x04,'^[0-9]{1,2}$')
+                 or apex_application.g_x06 is null or not regexp_like(apex_application.g_x06,'^[0-9]{1,4}$')
+                 or apex_application.g_x07 is null or not regexp_like(apex_application.g_x07,'^[0-9]{1,3}$') then raise value_error; end if;
+              inv_data.inv_ai_console.configure_rag(apex_application.g_x02,
+                to_number(apex_application.g_x03,'9D99','NLS_NUMERIC_CHARACTERS=''.,'''),
+                to_number(apex_application.g_x04),apex_application.g_x05,to_number(apex_application.g_x06),to_number(apex_application.g_x07));
+              reply := inv_data.inv_ai_console.evidence_info;
+              commit;
+              apex_util.prn(reply, false);
+            exception when others then
+              rollback;
+              sys.htp.prn('{"saved":false}');
+            end;
+            /</pre>
+                    <h3 class="rag-substep">5.4 Verify the saved settings</h3>
+                    <p><strong>Run</strong> reads the shared settings as <code>INV_DATA</code>. Compare the saved model, threshold and limit with the form. Pending edits are excluded.</p>
+                    <pre data-check="provider">select model_name, min_score, max_hits, passage_chars, overlap_chars
+            from inv_rag_setting</pre>
+                    </div></div>
+                  </details>
+                  <details><summary>6. Verify indexing and access</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <h3 class="rag-substep">6.1 Queue completed PDFs</h3>
+                    <p><strong>Install as</strong> · Database <code>ADMIN</code>. <strong>Trigger owner</strong> · <code>INV_DATA</code></p>
+                    <p>After step 5, <code>queue_evidence.sql</code> installs this trigger. Completing or restoring a Direct PDF queues it. Hiding it clears its queue entry and cached vectors. The trigger runs automatically in the same transaction.</p>
+                    <pre data-setup="trigger">create or replace trigger inv_data.inv_queue_evidence
+             after update of state,history_hidden_at on inv_data.inv_processing for each row
+            begin
+             if :new.history_hidden_at is not null or :new.state&lt;&gt;'DONE' then
+              delete from inv_index_queue where test_id=:new.test_id;
+              delete from inv_document_passage where test_id=:new.test_id;
+              if :old.history_hidden_at is null and :new.history_hidden_at is not null then
+               delete from inv_evidence_vector where test_id=:new.test_id;
+               delete from inv_cohere_vector where test_id=:new.test_id;
+              end if;
+             elsif :old.state&lt;&gt;'DONE' or :old.history_hidden_at is not null then
+              insert into inv_index_queue(test_id) values(:new.test_id);
+             end if;
+            end;
+            /</pre>
+                    <h3 class="rag-substep">6.2 Schedule the indexing job</h3>
+                    <p><strong>Install once as</strong> · Database <code>ADMIN</code>. <strong>Job owner</strong> · <code>INV_DATA</code></p>
+                    <p><code>index_job.sql</code> schedules the passage worker every minute. This job is independent of the stopped native pipeline in step 4. Leave that pipeline stopped.</p>
+                    <pre data-setup="job">begin
+             -- One-time provisioning by ADMIN. Scheduler runs as INV_DATA.
+             dbms_scheduler.create_job(job_name=&gt;'INV_DATA.INV_INDEX_DOCUMENTS',job_type=&gt;'STORED_PROCEDURE',
+               job_action=&gt;'INV_DATA.INV_DOCUMENT_EVIDENCE.DRAIN_QUEUE',
+               repeat_interval=&gt;'FREQ=MINUTELY;INTERVAL=1',enabled=&gt;true,auto_drop=&gt;false);
+            end;
+            /</pre>
+                    <h3 class="rag-substep">6.3 Process the queue</h3>
+                    <p><strong>Scheduler runs as</strong> · <code>INV_DATA</code></p>
+                    <p>DRAIN_QUEUE processes up to five PDFs per run. REFRESH_VECTORS uses the configured model. Each success clears its entry. Retries stop after three failures.</p>
+                    <p>For reference, this is the complete procedure inside the package. Its private helpers are included in 5.2.</p>
+                    <pre data-setup="worker">procedure drain_queue is
+             pragma autonomous_transaction;
+             v_id inv_processing.test_id%type;
+             v_changed number;
+             v_code number;
+            begin
+             for job in (select test_id from inv_index_queue where attempts&lt;3 order by queued_at fetch first 5 rows only) loop
+              begin
+               select test_id into v_id from inv_processing where test_id=job.test_id
+                and state='DONE' and history_hidden_at is null for update skip locked;
+               refresh_vectors(v_id,v_changed);
+               delete from inv_index_queue where test_id=v_id;
+               commit;
+              exception
+               when no_data_found then rollback;
+               when others then
+                v_code:=sqlcode;
+                rollback;
+                update inv_index_queue set attempts=attempts+1,last_error=v_code where test_id=job.test_id and attempts&lt;3;
+                commit;
+              end;
+             end loop;
+            end;</pre>
+                    <h3 class="rag-substep">6.4 Check the schedule</h3>
+                    <p><strong>Database user</strong> · <code>INV_DATA</code></p>
+                    <p><strong>Run</strong> reads the job from the owner’s catalog. Check that the job is enabled and scheduled or running. An empty result means this schema has no job with that name.</p>
+                    <pre data-check="schedule">select job_name, enabled, state, repeat_interval,
+                   last_start_date, next_run_date
+            from user_scheduler_jobs
+            where job_name = 'INV_INDEX_DOCUMENTS'</pre>
+                    <h3 class="rag-substep">6.5 Inspect pending and failed PDFs</h3>
+                    <p>With APEX ADMIN permission, run these checks after a Direct upload completes. INV_APEX calls INV_DATA for files you can access.</p>
+                    <p>Attempts 0–2 are pending. A count at 3 needs review. No rows means no visible queue entries. Check passage visibility separately.</p>
+                    <pre data-check="queue">select q.attempts, count(*) as pending_pdfs
+            from inv_index_queue q
+            join inv_access_files f on f.test_id = q.test_id
+            where f.source = 'Direct'
+            group by q.attempts</pre>
+                    <h3 class="rag-substep">6.6 Verify passage visibility</h3>
+                    <p><strong>Run</strong> reads <code>INV_SEARCH_SOURCE</code> with the signed-in user’s access. Check for Document PDFs without passages even if no vectors are missing. After an upgrade run <code>database/reindex_documents.sql</code> as INV_DATA.</p>
+                    <pre data-check="passages">select count(distinct a.test_id) as visible_pdfs,
+                   count(s.test_id) as visible_passages,
+                   count(distinct case when i.direct_mode='segments' and s.test_id is null
+                                       then a.test_id end) as documents_without_passages
+            from inv_access_files a join inv_index_inputs i on i.test_id=a.test_id
+            left join inv_search_source s on s.test_id=a.test_id
+            where a.source='Direct' and a.processed_at is not null</pre>
+                    <h3 class="rag-substep">6.7 Check the active vectors</h3>
+                    <p><strong>Run</strong> compares visible passages with the active cache as <code>INV_DATA</code>. Only matching content hashes count. After indexing, expect zero missing vectors. If any are missing, review the queue and job status above.</p>
+                    <pre data-check="coverage">select count(*) as visible_passages,
+                   count(v.content_hash) as indexed_passages,
+                   count(*) - count(v.content_hash) as missing_vectors
+            from inv_search_source s
+            left join inv_active_vector v
+              on v.test_id = s.test_id and v.page_no = s.page_no
+             and v.fragment_no = s.fragment_no
+             and v.content_hash = s.content_hash</pre>
+                    <p>Ask the chat about a distinctive passage in an authorized PDF. Check the filename and page, then review Recent Activity in Select AI Agent. Repeat with an account that lacks access. The restricted passage must stay hidden.</p>
+                    </div></div>
+                  </details>
+                </div>
+              </aside>
+            </div>
+            ```
+        }
+        layout {
+            sequence: 10
+            slot: body
+        }
+        appearance {
+            template: @/blank-with-attributes
+        }
+    )
+    process ai_action (
+        name: AI_ACTION
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              reply clob;
+            begin
+              inv_data.inv_ui.require_permission('ADMIN');
+              if apex_application.g_x01='save' then
+                if not regexp_like(apex_application.g_x03,'^(0([.][0-9]{1,2})?|1([.]0{1,2})?)$')
+                   or not regexp_like(apex_application.g_x04,'^[0-9]{1,2}$')
+                   or apex_application.g_x06 is null or not regexp_like(apex_application.g_x06,'^[0-9]{1,4}$')
+                   or apex_application.g_x07 is null or not regexp_like(apex_application.g_x07,'^[0-9]{1,3}$') then raise value_error; end if;
+                inv_data.inv_ai_console.configure_rag(apex_application.g_x02,
+                  to_number(apex_application.g_x03,'9D99','NLS_NUMERIC_CHARACTERS=''.,'''),
+                  to_number(apex_application.g_x04),apex_application.g_x05,to_number(apex_application.g_x06),to_number(apex_application.g_x07));
+              elsif apex_application.g_x01='load' then
+                inv_data.inv_ai_console.load_local_model;
+              elsif apex_application.g_x01 in ('profile','index','enable','disable','enable_index','disable_index') then
+                inv_data.inv_ai_console.apply_component(json_object(
+                  'kind' value 'Vector', 'action' value apex_application.g_x01,
+                  'version' value apex_application.g_x02, 'attributes' value json_object()));
+              elsif nvl(apex_application.g_x01,'?')<>'list' then raise value_error;
+              end if;
+              reply := inv_data.inv_ai_console.evidence_info;
+              commit;
+              apex_util.prn(reply, false);
+            exception when others then
+              rollback;
+              sys.htp.prn('{"saved":false}');
+            end;
+            ```
+        }
+        execution {
+            sequence: 10
+            point: ajaxCallback
+        }
+    )
+)

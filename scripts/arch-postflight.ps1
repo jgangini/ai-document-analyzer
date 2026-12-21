@@ -1,24 +1,10 @@
-$ErrorActionPreference = "Stop"
-
-$root = Split-Path -Parent $PSScriptRoot
-Push-Location $root
-try {
-    if (Test-Path "graphify-out/graph.json") {
-        if (Get-Command graphify -ErrorAction SilentlyContinue) {
-            graphify update .
-        } else {
-            Write-Warning "Graphify is configured but unavailable."
-        }
-    }
-
-    if (Test-Path ".sentrux/rules.toml") {
-        if (Get-Command sentrux -ErrorAction SilentlyContinue) {
-            sentrux check .
-            sentrux gate .
-        } else {
-            Write-Warning "Sentrux is configured but unavailable."
-        }
-    }
-} finally {
-    Pop-Location
-}
+$ErrorActionPreference = 'Stop'
+Set-Location (Split-Path $PSScriptRoot -Parent)
+graphify update .
+if ($LASTEXITCODE) { throw 'Graphify update failed' }
+graphify export wiki --graph graphify-out/graph.json
+if ($LASTEXITCODE) { throw 'Graphify wiki failed' }
+if (Test-Path .sentrux/rules.toml) { sentrux check .; if ($LASTEXITCODE) { throw 'Rules failed' } }
+else { Write-Host 'No repository Sentrux rules configured.' }
+sentrux gate .
+if ($LASTEXITCODE) { throw 'Architecture gate failed' }

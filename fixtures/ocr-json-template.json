@@ -1,0 +1,31 @@
+{
+  "name": "OCR and JSON Comparison",
+  "fields": [
+    {
+      "key": "numero_factura",
+      "label": "Número de factura",
+      "type": "string",
+      "applicability": "required",
+      "labels": ["Factura electrónica de venta BOFE"],
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.NMNroFactura",
+      "json_type": "number"
+    },
+    {
+      "key": "condiciones_pago",
+      "label": "Condiciones de pago",
+      "type": "string",
+      "applicability": "optional",
+      "labels": ["Condiciones de pago"]
+    },
+    {
+      "key": "valor_total_factura",
+      "label": "Total de la factura",
+      "type": "currency",
+      "currency": "COP",
+      "applicability": "optional",
+      "labels": ["Total", "Total COP"],
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.NMValor",
+      "json_type": "number"
+    }
+  ]
+}

@@ -1,0 +1,885 @@
+page 13 (
+    name: Users
+    alias: USERS
+    title: Users
+    appearance {
+        pageTemplate: @/standard
+    }
+    security {
+        authorizationScheme: @admin
+        pageAccessProtection: argumentsMustHaveChecksum
+    }
+    css {
+        inline:
+        ```css
+        .inv-users-table { inline-size: 100%; border-spacing: 0; background: var(--ut-region-background-color, Canvas); }
+        .inv-users-table :is(th,td) { padding: .625rem; text-align: start; border-block-end: 1px solid var(--inv-neutral-border); }
+        .inv-users-table th { position: sticky; inset-block-start: 0; background: var(--inv-neutral-wash); }
+        .inv-users-table :is(td,th):last-child { width: 1%; white-space: nowrap; text-align: center; padding-inline: 1rem; }
+        .inv-users-table :is(td,th):nth-last-child(2) { width: 8rem; text-align: center; }
+        .inv-users-table td:not(:last-child) { overflow-wrap: anywhere; }
+        .inv-users-table tr:last-child td { border-block-end: 0; }
+        .inv-users-panel {
+          display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: 1fr 1fr; min-block-size: 27rem;
+          block-size: var(--users-height, calc(100dvh - 8.75rem));
+        }
+        .inv-users-panel [hidden] { display: none !important; }
+        .inv-users-table { min-inline-size: 47rem; }
+        .inv-users-panel [aria-label="Application groups"] table { min-inline-size: 18rem; }
+        .inv-users-panel .inv-users-table th { z-index: 1; }
+        .inv-users-panel .inv-users-table td:last-child .t-Button:disabled { opacity: .5; }
+        .inv-users-panel :is([role=status],[role=alert],[data-user-access]):empty { display: none; }
+        .inv-users-panel .inv-settings-body { display: flex; flex-direction: column; }
+        .inv-users-panel .inv-users-list { min-block-size: 0; overflow: auto; }
+        .inv-users-panel .inv-settings-heading { flex-wrap: wrap; }
+        .inv-users-panel .inv-execution-filters { margin-inline-start: auto; min-inline-size: 0; }
+        .inv-users-panel .inv-execution-filters input { font-weight: 400; }
+        .inv-users-panel .inv-add-control { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; }
+        @container (max-width: 25rem) {
+          .inv-users-panel .inv-settings-heading { padding-inline: .625rem; gap: .375rem; }
+          .inv-users-panel .inv-execution-filters { flex: 0 1 65%; }
+          .inv-users-panel .inv-execution-filter-action, .inv-users-panel .inv-execution-filters input { width: 100%; }
+        }
+        .inv-user-fields { display: grid; gap: .75rem; }
+        .inv-user-fields :is(#user-memberships label,label:has([data-existing])):not([hidden]) { display: flex; align-items: center; gap: .5rem; }
+        .inv-users-table td:last-child .t-Button { display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; padding: 0; border-radius: .375rem; background: transparent; box-shadow: inset 0 0 0 1px var(--inv-neutral-border); }
+        .inv-users-table .t-Button + .t-Button { margin-inline-start: .375rem; }
+        .inv-users-table td:last-child .t-Button:enabled:hover { background: var(--inv-neutral-wash); }
+        #user-memberships { max-block-size: 10rem; overflow: auto; overflow-wrap: anywhere; }
+        #user-memberships label { padding: .5rem; cursor: pointer; }
+        #user-memberships label:hover { background: var(--inv-neutral-wash); }
+        .inv-group-picker summary { cursor: pointer; }
+        .inv-group-picker [data-selection]::after { content: ""; flex: none; inline-size: .45rem; block-size: .45rem; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+        .inv-group-picker[open] [data-selection]::after { transform: rotate(225deg); }
+        .inv-group-picker [data-selection] { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding-inline-end: .875rem; }
+        .inv-user-fields .inv-error { margin-block-start: -.5rem; }
+        .inv-user-fields .inv-error:empty, .inv-user-password:empty { display: none; }
+        #inv-create-user [data-effective] { margin-block: .75rem; }
+        #inv-user-state h2 { overflow-wrap: anywhere; }
+        #P13_TEMP_PASSWORD_CONTAINER { display: none; }
+        .inv-user-fields .inv-user-password:not([hidden]) #P13_TEMP_PASSWORD_CONTAINER { display: block; padding: 0; }
+        ```
+    }
+    javaScript {
+        executeWhenPageLoads:
+        ```javascript
+        (() => {
+          const panel = document.querySelector(".inv-users-panel");
+          const rows = panel.querySelector("tbody");
+          const frame = rows.closest(".inv-users-list");
+          const search = panel.querySelector("input[type=search]");
+          const add = document.querySelector(".inv-users-add");
+          const groups = panel.querySelector("#inv-user-groups");
+          const assignment = panel.querySelector("#inv-assign-batch");
+          const batches = assignment.querySelector("select");
+          const verified = assignment.querySelector("input");
+          const assign = assignment.querySelector("[data-confirm]");
+          const notice = assignment.querySelector("[role=status]");
+          function checkAssignment() {
+            assign.disabled = !batches.value || !verified.checked || batches.disabled;
+          }
+          batches.addEventListener("change", () => {
+            verified.checked = false;
+            checkAssignment();
+          });
+          verified.addEventListener("change", checkAssignment);
+          assignment.querySelector("[data-close]").addEventListener("click", () => assignment.close());
+          assignment.addEventListener("cancel", event => {
+            if (assignment.getAttribute("aria-busy") === "true") event.preventDefault();
+          });
+
+          async function updateAssignment(action) {
+            const owner = assignment.dataset.owner;
+            assignment.setAttribute("aria-busy", "true");
+            assignment.querySelectorAll("select,input,button").forEach(c => { c.disabled = true; });
+            notice.textContent = action === "list" ? "" : "Assigning…";
+            try {
+              const result = await request("ASSIGN_BATCH_OWNER", {x01:action, x02:owner, x03:batches.value});
+              if (action === "assign" && result.saved) {
+                status.textContent = "Batch " + batches.value + " assigned to " + owner + ".";
+                assignment.close();
+              } else if (Array.isArray(result)) {
+                result.forEach(b => batches.add(new Option("Batch " + b.batchId + " · Version " + b.versionId + " · " + b.receivedAt + " UTC", b.batchId)));
+                notice.textContent = !result.length ? "No unassigned batches." : result.length === 100 ? "Showing the first 100 unassigned batches." : "";
+              } else {
+                batches.options.length = 1;
+                notice.textContent = "Assignment unavailable. Close and reopen to check the current owner.";
+              }
+            } catch {
+              batches.options.length = 1;
+              notice.textContent = "Could not confirm the assignment. Reopen the list to check.";
+            } finally {
+              assignment.setAttribute("aria-busy", "false");
+              assignment.querySelector("[data-close]").disabled = false;
+              batches.disabled = verified.disabled = batches.options.length < 2;
+              checkAssignment();
+            }
+          }
+          assign.addEventListener("click", () => {
+            if (!assign.disabled) updateAssignment("assign");
+          });
+          const newGroup = groups.querySelector("input");
+          const effective = panel.querySelector("[data-effective]");
+          function showAccess(access) {
+            effective.querySelector("summary").textContent = access.active === "Y"
+              ? "Effective permissions · " + access.documents + " PDF · " + access.archives + " ZIP"
+              : "Account disabled · No access";
+            effective.querySelector("ul").replaceChildren(...access.paths.map(path => {
+              const item = document.createElement("li");
+              const via = path.group ? "Group " + path.group + " · " : path.scope === "Owner" ? "" : "Individual · ";
+              item.textContent = via + path.scope + " · " + path.count + " PDF";
+              return item;
+            }));
+            effective.hidden = false;
+          }
+          const groupStatus = groups.querySelector("[role=status]");
+          const createGroup = groups.querySelector("[data-create-group]");
+          const groupRows = panel.querySelector("#group-rows");
+          const groupSearch = panel.querySelector('input[aria-label="Search groups"]');
+          const groupAdd = panel.querySelector("#group-add");
+          let catalog = [], editing = null;
+          function renderGroups(query = invoiceSearch.query(groupSearch.value)) {
+            const pattern = invoiceSearch.pattern(query);
+            groupRows.replaceChildren();
+            for (const group of catalog) {
+              if (pattern && group.name.search(pattern) < 0) continue;
+              const row = groupRows.insertRow();
+              row.insertCell().append(invoiceSearch.content(group.name, pattern));
+              row.insertCell().textContent = group.memberCount;
+              if (group.system === "Y") {
+                row.insertCell().textContent = "System";
+                continue;
+              }
+              const remove = actionIcon("remove", "Delete " + group.name);
+              remove.disabled = group.memberCount > 0;
+              if (remove.disabled) remove.title = "Remove all members before deleting this group.";
+              remove.onclick = () => confirmDelete({group});
+              row.insertCell().append(remove);
+            }
+            if (!groupRows.rows.length) {
+              const cell = groupRows.insertRow().insertCell();
+              cell.colSpan = 3;
+              cell.textContent = query ? "No groups found." : "No groups yet.";
+            }
+            invoiceTableScroll(groupRows.closest(".inv-scroll-frame"));
+          }
+          async function manageGroups(action, value) {
+            const reply = await request("MANAGE_USER_GROUPS", {x01:action, x03:value});
+            if (!Array.isArray(reply?.groups)) throw new Error(reply?.message || "Could not load groups.");
+            catalog = reply.groups;
+            renderGroups();
+          }
+          groupAdd.onclick = () => {
+            newGroup.value = groupStatus.textContent = "";
+            groups.showModal();
+          };
+          newGroup.onkeydown = event => {
+            if (event.key === "Enter") { event.preventDefault(); createGroup.click(); }
+          };
+          createGroup.onclick = async () => {
+            if (groups.inert) return;
+            if (!newGroup.value.trim()) return newGroup.focus();
+            groups.inert = true;
+            try {
+              await manageGroups("create", newGroup.value.trim());
+              groupSearch.value = "";
+              syncGroups();
+              renderGroups();
+              groups.close();
+            } catch (error) {
+              groupStatus.textContent = error.message || "Could not create the group.";
+            } finally {
+              groups.inert = false;
+            }
+          };
+          const status = panel.querySelector("[data-user-status]");
+          const access = panel.querySelector("[data-user-access]");
+          const createDialog = panel.querySelector("#inv-create-user");
+          const stateDialog = panel.querySelector("#inv-user-state");
+          const createAction = createDialog.querySelector("[data-confirm]");
+          const stateAction = stateDialog.querySelector("[data-confirm]");
+          const username = createDialog.querySelector("input[type=text]");
+          const password = document.getElementById("P13_TEMP_PASSWORD");
+          let canCreate = false, canLink = false;
+          let pendingState, listRequest = 0;
+
+          const passwordField = password?.closest("#P13_TEMP_PASSWORD_CONTAINER");
+          if (passwordField) createDialog.querySelector(".inv-user-password").append(passwordField);
+          if (window.invoiceScrollSpace) {
+            const fit = () => panel.style.setProperty("--users-height", invoiceScrollSpace(panel, panel) + "px");
+            window.addEventListener("resize", fit);
+            fit();
+          }
+
+          function request(name, data) {
+            return apex.server.process(name, data, {timeout: 20000, dataType: "json", error() {}});
+          }
+
+          function lockList(busy) {
+            frame.setAttribute("aria-busy", String(busy));
+            add.disabled = busy || !(canCreate || canLink);
+            rows.querySelectorAll("button").forEach(button => { button.disabled = busy; });
+          }
+
+          function confirmDelete(target) {
+            pendingState = target;
+            stateDialog.querySelector("h2").textContent = "Delete " + (target.group?.name || target.username) + "?";
+            stateDialog.querySelector("[data-impact]").textContent = target.group
+              ? "Deleting an empty group also removes its MCP access. Remove document grants first."
+              : "This removes application access and expired or revoked devices. The APEX account is kept.";
+            stateDialog.querySelector("[role=alert]").textContent = "";
+            stateDialog.showModal();
+          }
+
+          function actionIcon(icon, label) {
+            const node = document.createElement("button");
+            node.type = "button";
+            node.className = "t-Button t-Button--small";
+            node.title = label;
+            node.setAttribute("aria-label", label);
+            node.append(panel.querySelector('template[data-icon="' + icon + '"]').content.cloneNode(true));
+            return node;
+          }
+
+          function renderUsers(users, query) {
+            const pattern = invoiceSearch.pattern(query);
+            const groupNames = new Map(catalog.map(g => [g.id, g.name]));
+            rows.replaceChildren(...users.map(user => {
+              const row = document.createElement("tr");
+              const active = user.active === "Y";
+              const names = user.groupIds.map(id => groupNames.get(id) || "Unknown group");
+              for (const value of [user.username, user.displayName, user.email, names.join(", ")]) {
+                row.insertCell().append(invoiceSearch.content(value || "—", pattern));
+              }
+              row.insertCell().textContent = user.permission === "ADMIN" ? "Administrator" : "Reviewer";
+              const tag = document.createElement("span");
+              tag.className = "inv-history-status";
+              tag.dataset.state = active ? "ENABLED" : "DISABLED";
+              tag.textContent = active ? "Active" : "Inactive";
+              row.insertCell().append(tag);
+              const edit = actionIcon("edit", "Edit " + user.username);
+              edit.onclick = () => openUser(user);
+              const remove = actionIcon("remove", "Delete " + user.username);
+              remove.onclick = () => confirmDelete({username:user.username});
+              row.insertCell().append(edit, remove);
+              return row;
+            }));
+            if (!users.length) {
+              const cell = rows.insertRow().insertCell();
+              cell.colSpan = 7;
+              cell.textContent = "No users found.";
+            }
+            frame.scrollTop = 0;
+            invoiceTableScroll(frame);
+          }
+
+          async function loadUsers(query = invoiceSearch.query(search.value)) {
+            const sequence = ++listRequest;
+            lockList(true);
+            status.textContent = "";
+            try {
+              const reply = await request("LIST_APPLICATION_USERS", {x01:query});
+              if (sequence !== listRequest || query !== invoiceSearch.query(search.value)) return;
+              if (!Array.isArray(reply?.listing?.users)) throw new Error("Invalid users response");
+              canCreate = reply.canCreate === true && !!passwordField;
+              canLink = reply.canLink === true;
+              access.textContent = canCreate || canLink ? "" : reply.canCreate
+                ? "Account creation is unavailable because the password field could not be loaded."
+                : "Adding accounts requires APEX workspace administrator access.";
+              renderUsers(reply.listing.users, query);
+              status.textContent = reply.listing.users.length >= 100 ? "Showing up to 100 users. Refine the search to see more." : "";
+            } catch {
+              if (sequence !== listRequest || query !== invoiceSearch.query(search.value)) return;
+              rows.replaceChildren();
+              status.textContent = "The users could not be loaded.";
+            } finally {
+              if (sequence === listRequest) lockList(false);
+            }
+          }
+
+          const existing = createDialog.querySelector("[data-existing]");
+          const displayName = panel.querySelector("#user-display");
+          const email = panel.querySelector("#user-email");
+          const active = panel.querySelector("#user-active");
+          const memberships = panel.querySelector("#user-memberships");
+          const assignUser = panel.querySelector("#user-assign");
+          const editorError = createDialog.querySelector("[role=alert]");
+          const picker = memberships.closest("details");
+          const fields = [username, displayName, email];
+          function validate(input, show) {
+            const count = input.closest("label").querySelector("[data-count]");
+            if (count) count.textContent = input.value.length + " / " + input.maxLength;
+            const value = input.value.trim();
+            let message = "";
+            if (input === username && !input.readOnly && !/^[A-Za-z][A-Za-z0-9_.-]{2,63}$/.test(input.value)) {
+              message = "Use 3–64 characters. Start with a letter and use letters, numbers, dots, underscores or hyphens.";
+            } else if (input === displayName && input.value &&
+                (!/\p{L}/u.test(value) || /[\p{Cc}<>]/u.test(input.value) || value.length > input.maxLength)) {
+              message = "Enter a name with at least one letter and up to 120 characters.";
+            } else if (input === email && value && (input.validity.typeMismatch || value.length > input.maxLength ||
+                !/^[^@.\s]+(?:\.[^@.\s]+)*@[^@.\s]+(?:\.[^@.\s]+)+$/.test(value))) {
+              message = "Enter a valid email address with a domain.";
+            }
+            input.setCustomValidity(message);
+            input.setAttribute("aria-invalid", String(show && !!message));
+            createDialog.querySelector("#" + input.id + "-error").textContent = show ? message : "";
+            return !message;
+          }
+          for (const input of fields) {
+            input.oninput = () => validate(input, input.getAttribute("aria-invalid") === "true");
+            input.onblur = () => validate(input, true);
+          }
+          function chooseAccount() {
+            const needsPassword = !editing && !existing.checked;
+            createDialog.querySelector(".inv-user-password").hidden = !needsPassword;
+            createDialog.querySelector("#inv-user-password-help").hidden = !needsPassword;
+            if (password) {
+              password.value = "";
+              password.required = needsPassword;
+              password.minLength = 12;
+              password.setAttribute("aria-describedby", "inv-user-password-help");
+            }
+          }
+          function permission() {
+            return memberships.querySelector('input[value="ADMIN"]:checked') ? "ADMIN" : "REVIEW";
+          }
+          function updateOptions() {
+            assignUser.hidden = editing?.active !== "Y" || active.value !== "Y";
+            for (const input of memberships.querySelectorAll("input")) {
+              input.disabled = input.value !== "ADMIN" && active.value === "N" && !input.defaultChecked;
+              if (input.disabled) input.checked = false;
+            }
+            const selected = Array.from(memberships.querySelectorAll("input:checked"), item => item.parentElement.textContent);
+            picker.querySelector("[data-selection]").textContent = selected.join(", ") || "No group";
+            panel.querySelector("#user-admin-impact").hidden = permission() !== "ADMIN" || editing?.permission === "ADMIN";
+            showImpact();
+          }
+          function showMemberships(items) {
+            picker.open = false;
+            memberships.replaceChildren(...items.map(group => {
+              const label = document.createElement("label");
+              const input = document.createElement("input");
+              input.type = "checkbox";
+              const admin = group.system === "Y" && Number(group.id) === 0;
+              input.value = admin ? "ADMIN" : group.id;
+              input.defaultChecked = admin ? editing?.permission === "ADMIN" : !!editing && group.member === "Y";
+              label.append(input, group.name);
+              return label;
+            }));
+            updateOptions();
+          }
+          let editorRequest = 0;
+          async function openUser(user) {
+            const current = ++editorRequest;
+            editing = user;
+            username.value = user?.username || "";
+            username.readOnly = !!user;
+            displayName.value = user?.displayName || "";
+            email.value = user?.email || "";
+            fields.forEach(input => validate(input, false));
+            active.value = user?.active || "Y";
+            existing.checked = !canCreate;
+            existing.closest("label").hidden = !!user || !(canCreate && canLink);
+            chooseAccount();
+            effective.hidden = true;
+            createDialog.querySelector("h2").textContent = user ? "Edit User" : "Add User";
+            createAction.textContent = user ? "Save" : "Add User";
+            createAction.disabled = !!user;
+            editorError.textContent = "";
+            showMemberships(user ? [] : catalog);
+            createDialog.showModal();
+            if (!user) return;
+            memberships.textContent = "";
+            try {
+              const result = await request("MANAGE_USER_GROUPS", {x01:"list",x02:user.username});
+              if (current !== editorRequest || !createDialog.open) return;
+              if (!result.groups.some(g => g.system === "Y" && g.id === 0)) throw new Error("Missing Administrators group");
+              showAccess(result.access);
+              showMemberships(result.groups);
+              createAction.disabled = false;
+            } catch {
+              if (current === editorRequest) editorError.textContent = "Could not load permissions. Reopen the editor.";
+            }
+          }
+          async function refreshLists() {
+            try {
+              await manageGroups("list");
+              await loadUsers();
+            } catch {
+              status.textContent = "Could not load group memberships. Refresh this page.";
+              lockList(true);
+            }
+          }
+          async function saveUser() {
+            if (createDialog.inert) return;
+            const link = existing.checked;
+            if (!editing && (link ? !canLink : !canCreate)) return;
+            const invalid = fields.filter(input => !validate(input, true));
+            if (invalid.length) return invalid[0].focus();
+            if (!editing && !link && !password.reportValidity()) return;
+            const ids = Array.from(memberships.querySelectorAll('input:checked:not([value="ADMIN"])'), item => Number(item.value));
+            const data = {x01:username.value.trim().toUpperCase(), x02:permission(), x03:active.value,
+              x04:displayName.value.trim(), x05:email.value.trim(), x06:JSON.stringify(ids)};
+            if (editing) data.x07 = "edit";
+            else if (!link) data.pageItems = "#P13_TEMP_PASSWORD";
+            const action = editing ? "CHANGE_APPLICATION_USER_STATE" : link ? "LINK_APPLICATION_USER" : "CREATE_APPLICATION_USER";
+            createDialog.inert = true;
+            editorError.textContent = "";
+            try {
+              const operation = request(action, data);
+              if (password) password.value = "";
+              const reply = await operation;
+              if (reply?.saved !== true) {
+                editorError.textContent = reply?.message || "Could not save this user.";
+                return;
+              }
+              if (!editing) {
+                search.value = "";
+                syncSearch();
+              }
+              createDialog.close();
+              await refreshLists();
+              apex.message.showPageSuccess("User saved.");
+            } catch {
+              editorError.textContent = "Could not confirm the change. Check the user list before retrying.";
+            } finally {
+              if (password) password.value = "";
+              createDialog.inert = false;
+            }
+          }
+          async function deleteEntry() {
+            if (stateDialog.inert) return;
+            const error = stateDialog.querySelector("[role=alert]");
+            stateDialog.inert = true;
+            try {
+              if (pendingState.group) await manageGroups("delete", String(pendingState.group.id));
+              else {
+                const reply = await request("CHANGE_APPLICATION_USER_STATE", {x01:pendingState.username, x07:"delete"});
+                if (!reply?.saved) throw new Error(reply?.message || "Could not remove application access.");
+                await loadUsers();
+              }
+              stateDialog.close();
+              apex.message.showPageSuccess(pendingState.group ? "Group deleted." : "Application access removed.");
+            } catch (e) {
+              error.textContent = e.message || "Could not confirm deletion. Refresh before retrying.";
+            } finally {
+              stateDialog.inert = false;
+            }
+          }
+          assignUser.onclick = () => {
+            assignment.dataset.owner = editing.username;
+            assignment.querySelector("h2").textContent = "Assign batch to " + editing.username;
+            batches.options.length = 1;
+            verified.checked = false;
+            assignment.showModal();
+            updateAssignment("list");
+          };
+          existing.onchange = chooseAccount;
+          function showImpact() {
+            panel.querySelector("#user-impact").hidden = !editing ||
+              (editing.permission === permission() && (active.value === "Y" || editing.active === "N"));
+          }
+          active.onchange = memberships.onchange = updateOptions;
+          add.onclick = () => openUser(null);
+          createDialog.onclose = () => { if (password) password.value = ""; };
+          createAction.onclick = saveUser;
+          stateAction.onclick = deleteEntry;
+          const syncSearch = invoiceSearch.bind(search, loadUsers, 220);
+          const syncGroups = invoiceSearch.bind(groupSearch, renderGroups, 220);
+          for (const dialog of [createDialog, stateDialog, groups]) {
+            dialog.querySelector("[data-cancel],[data-close]").onclick = () => dialog.close();
+            dialog.oncancel = event => { if (dialog.inert) event.preventDefault(); };
+          }
+          lockList(true);
+          refreshLists();
+        })();
+        ```
+    }
+    region application_users (
+        name: Users
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <div class="inv-users-panel">
+              <template data-icon="edit"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L9.37 16.633a2 2 0 0 1-.845.505l-3.01.88a.5.5 0 0 1-.62-.62l.88-3.01a2 2 0 0 1 .506-.844z"/><path d="m15 5 3 3"/></svg></template>
+              <template data-icon="remove"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></template>
+              <section class="inv-settings-block" aria-labelledby="users-title">
+                <header class="inv-settings-heading">
+                  <h2 id="users-title">Users</h2>
+                  <div class="inv-execution-filters" role="search" aria-label="Find users">
+                    <button type="button" class="t-Button t-Button--icon t-Button--noLabel inv-add-control inv-users-add" disabled title="Add User" aria-label="Add User" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5v14"/></svg></button>
+                    <div class="inv-execution-filter-action">
+                      <input type="search" aria-label="Search users" placeholder="Search users" maxlength="64">
+                      <button class="inv-execution-clear" type="button" aria-label="Clear search" title="Clear search" hidden><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                      <span class="inv-search-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></span>
+                    </div>
+                  </div>
+                </header>
+                <div class="inv-settings-body">
+                  <p data-user-access></p>
+                  <div class="inv-users-list inv-scroll-frame" role="region" aria-label="Application users" tabindex="0">
+                    <table class="inv-users-table">
+                      <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Groups</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                  <p data-user-status role="status"></p>
+                </div>
+              </section>
+              <section class="inv-settings-block" aria-labelledby="groups-title">
+                <header class="inv-settings-heading">
+                  <h2 id="groups-title">Groups</h2>
+                  <div class="inv-execution-filters" role="search" aria-label="Find groups">
+                    <button type="button" class="t-Button t-Button--icon t-Button--noLabel inv-add-control" id="group-add" title="Add Group" aria-label="Add Group" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5v14"/></svg></button>
+                    <div class="inv-execution-filter-action">
+                      <input type="search" aria-label="Search groups" placeholder="Search groups" maxlength="100">
+                      <button class="inv-execution-clear" type="button" aria-label="Clear search" title="Clear search" hidden><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                      <span class="inv-search-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></span>
+                    </div>
+                  </div>
+                </header>
+                <div class="inv-settings-body">
+                  <div class="inv-users-list inv-scroll-frame" role="region" aria-label="Application groups" tabindex="0">
+                    <table class="inv-users-table">
+                      <thead><tr><th scope="col">Group</th><th scope="col">Members</th><th scope="col">Actions</th></tr></thead>
+                      <tbody id="group-rows"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+              <dialog id="inv-assign-batch" class="inv-batch-dialog inv-form-dialog" data-review aria-labelledby="inv-assign-title">
+                <div class="inv-batch-dialog-body">
+                  <h2 id="inv-assign-title">Assign batch</h2>
+                  <p>The new owner can download the ZIP, review all its documents and share them. Existing folder and template permissions will also apply.</p>
+                  <div class="inv-user-fields">
+                    <label class="inv-inset-label"><span>Unassigned batch</span><select class="selectlist apex-item-select"><option value="">Choose a batch</option></select></label>
+                  </div>
+                  <label><input type="checkbox"> I verified the owner against the upload record.</label>
+                  <p role="status"></p>
+                  <div class="inv-review-actions">
+                    <button type="button" class="t-Button" data-close>Cancel</button>
+                    <button type="button" class="t-Button t-Button--hot" data-confirm disabled>Assign batch</button>
+                  </div>
+                </div>
+              </dialog>
+              <dialog id="inv-user-groups" class="inv-batch-dialog inv-form-dialog" data-review aria-labelledby="inv-group-title">
+                <div class="inv-batch-dialog-body">
+                  <h2 id="inv-group-title">Add Group</h2>
+                  <p>Members can read documents shared with the group.</p>
+                  <p role="status"></p>
+                  <div class="inv-user-fields">
+                    <label class="inv-inset-label"><span>New group name</span><input class="text_field apex-item-text" type="text" maxlength="100"></label>
+                  </div>
+                  <div class="inv-review-actions">
+                    <button type="button" class="t-Button" data-close>Cancel</button>
+                    <button type="button" class="t-Button t-Button--hot" data-create-group>Create Group</button>
+                  </div>
+                </div>
+              </dialog>
+              <dialog id="inv-create-user" class="inv-batch-dialog inv-form-dialog" data-review aria-labelledby="inv-create-user-title">
+                <div class="inv-batch-dialog-body">
+                  <h2 id="inv-create-user-title">Add User</h2>
+                  <div class="inv-user-fields">
+                    <label class="inv-inset-label"><span>Username <span data-count aria-hidden="true"></span></span>
+                      <input id="user-name" class="text_field apex-item-text" type="text" minlength="3" maxlength="64" aria-describedby="user-name-error" autocomplete="off" required autofocus></label>
+                    <small id="user-name-error" class="inv-error" aria-live="polite"></small>
+                    <label class="inv-inset-label"><span>Name <span data-count aria-hidden="true"></span></span>
+                      <input id="user-display" class="text_field apex-item-text" type="text" maxlength="120" aria-describedby="user-display-error" autocomplete="off"></label>
+                    <small id="user-display-error" class="inv-error" aria-live="polite"></small>
+                    <label class="inv-inset-label"><span>Email</span><input id="user-email" class="text_field apex-item-text" type="email" maxlength="254" aria-describedby="user-email-error" autocomplete="off"></label>
+                    <small id="user-email-error" class="inv-error" aria-live="polite"></small>
+                    <details class="inv-group-picker">
+                      <summary class="inv-inset-label"><span>Group</span><span data-selection></span></summary>
+                      <div id="user-memberships" role="group" aria-label="Group"></div>
+                    </details>
+                    <small id="user-admin-impact" hidden>Administrators have full administrative access to this application.</small>
+                    <label class="inv-inset-label"><span>Status</span><select id="user-active" class="selectlist apex-item-select">
+                      <option value="Y">Active</option><option value="N">Inactive</option>
+                    </select></label>
+                    <small id="user-impact" hidden>Saving this change revokes paired devices. The user will need to pair them again.</small>
+                    <label><input type="checkbox" data-existing> Use an existing APEX account</label>
+                    <div class="inv-user-password"></div>
+                    <small id="inv-user-password-help">Use at least 12 characters, including uppercase, lowercase, a number and a symbol. The user must change it at first sign-in.</small>
+                  </div>
+                  <details data-effective hidden>
+                    <summary>Effective permissions</summary>
+                    <p>Each visible PDF counts once in the total, even when shared in several ways.</p>
+                    <ul aria-label="PDFs by source of access"></ul>
+                  </details>
+                  <button id="user-assign" class="t-Button" type="button" hidden>Assign batch</button>
+                  <p role="alert"></p>
+                  <div class="inv-review-actions">
+                    <button type="button" class="t-Button" data-cancel>Cancel</button>
+                    <button type="button" class="t-Button t-Button--hot" data-confirm>Add User</button>
+                  </div>
+                </div>
+              </dialog>
+              <dialog id="inv-user-state" class="inv-batch-dialog inv-form-dialog" data-review aria-labelledby="inv-user-state-title">
+                <div class="inv-batch-dialog-body">
+                  <h2 id="inv-user-state-title"></h2>
+                  <p data-impact></p>
+                  <p role="alert"></p>
+                  <div class="inv-review-actions">
+                    <button type="button" class="t-Button" data-cancel autofocus>Cancel</button>
+                    <button type="button" class="t-Button t-Button--hot" data-confirm>Delete</button>
+                  </div>
+                </div>
+              </dialog>
+            </div>
+            ```
+        }
+        layout {
+            sequence: 10
+            slot: body
+        }
+        appearance {
+            template: @/blank-with-attributes
+        }
+    )
+    pageItem P13_TEMP_PASSWORD (
+        type: password
+        label {
+            label: Temporary password
+        }
+        layout {
+            sequence: 10
+            region: @application_users
+            slot: regionBody
+        }
+        appearance {
+            template: @/optional-floating
+            width: 40
+        }
+        validation {
+            maxLength: 128
+        }
+        advanced {
+            customAttributes: autocomplete="new-password"
+        }
+        sessionState {
+            storage: request
+        }
+    )
+    process assign_batch_owner (
+        name: ASSIGN_BATCH_OWNER
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              payload_ clob;
+            begin
+              inv_data.inv_ui.require_permission('ADMIN');
+              if apex_application.g_x01='list' then
+                payload_ := inv_data.inv_access.unassigned_batches();
+              elsif apex_application.g_x01='assign' then
+                inv_data.inv_access.assign_batch(to_number(apex_application.g_x03),apex_application.g_x02);
+                commit;
+                payload_ := '{"saved":true}';
+              else
+                raise_application_error(-20060,'Invalid assignment action.');
+              end if;
+              apex_util.prn(payload_,p_escape=>false);
+            exception when others then
+              rollback;
+              apex_util.prn('{"saved":false}',p_escape=>false);
+            end;
+            ```
+        }
+        execution {
+            sequence: 50
+            point: ajaxCallback
+        }
+    )
+    process manage_user_groups (
+        name: MANAGE_USER_GROUPS
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              groups_ clob;
+              group_id_ number;
+            begin
+              inv_data.inv_ui.require_permission('ADMIN');
+              case apex_application.g_x01
+                when 'create' then
+                  inv_data.inv_users.create_group(apex_application.g_x03,group_id_);
+                when 'delete' then
+                  inv_data.inv_users.delete_group(to_number(apex_application.g_x03));
+                when 'membership' then
+                  inv_data.inv_users.set_membership(to_number(apex_application.g_x03),apex_application.g_x02,apex_application.g_x04);
+                when 'list' then null;
+                else raise_application_error(-20049,'Choose an available action.');
+              end case;
+              groups_ := inv_data.inv_users.groups_json(apex_application.g_x02);
+              select json_object('groups' value groups_ format json,
+                'access' value case when apex_application.g_x02 is not null then inv_data.inv_access.effective_access(apex_application.g_x02) end format json returning clob)
+                into groups_ from dual;
+              commit;
+              apex_util.prn(groups_,p_escape=>false);
+            exception when others then
+              rollback;
+              apex_json.open_object;
+              apex_json.write('message',case when sqlcode=-20049 then substr(sqlerrm,12)
+                else 'Could not update groups. Reopen the list and try again.' end);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 40
+            point: ajaxCallback
+        }
+    )
+    process list_users (
+        name: LIST_APPLICATION_USERS
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              listing_ clob;
+              roles_ varchar2(4000);
+            begin
+              listing_ := inv_data.inv_users.list_json(apex_application.g_x01,apex_application.g_x02);
+              roles_ := apex_util.get_user_roles(p_username=>v('APP_USER'));
+              sys.htp.prn(case when instr(':'||roles_||':',':ADMIN:')>0
+                then '{"canLink":true,"canCreate":true,"listing":' else '{"canLink":true,"canCreate":false,"listing":' end);
+              apex_util.prn(listing_,p_escape=>false);
+              sys.htp.prn('}');
+            end;
+            ```
+        }
+        execution {
+            sequence: 10
+            point: ajaxCallback
+        }
+    )
+    process link_user (
+        name: LINK_APPLICATION_USER
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              username_ varchar2(32767) := upper(trim(apex_application.g_x01));
+            begin
+              inv_data.inv_ui.require_permission('ADMIN');
+              if apex_util.get_user_id(p_username=>username_) is null then
+                raise_application_error(-20049,'Account not found. Ask a workspace administrator to create this sign-in first.');
+              end if;
+              inv_data.inv_users.add_role(username_,apex_application.g_x02);
+              inv_data.inv_users.save_user(username_,apex_application.g_x02,apex_application.g_x03,
+                apex_application.g_x04,apex_application.g_x05,apex_application.g_x06);
+              commit;
+              sys.htp.prn('{"saved":true}');
+            exception when others then
+              rollback;
+              apex_json.open_object;
+              apex_json.write('saved',false);
+              apex_json.write('message',case when sqlcode=-20049 then substr(sqlerrm,12)
+                else 'Could not grant application access.' end);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 15
+            point: ajaxCallback
+        }
+    )
+    process create_user (
+        name: CREATE_APPLICATION_USER
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              username_ varchar2(32767) := upper(trim(apex_application.g_x01));
+              permission_ varchar2(32767) := apex_application.g_x02;
+              created_id_ number;
+              roles_ varchar2(4000);
+              error_ varchar2(4000);
+            begin
+              inv_data.inv_users.validate_new(username_,permission_,:P13_TEMP_PASSWORD);
+              roles_ := apex_util.get_user_roles(p_username=>v('APP_USER'));
+              if instr(':'||roles_||':',':ADMIN:')=0 then
+                raise_application_error(-20049,'Adding accounts requires APEX workspace administrator access.');
+              end if;
+              if apex_util.get_user_id(p_username=>username_) is not null then
+                raise_application_error(-20049,'This username already exists in the APEX workspace.');
+              end if;
+              apex_util.create_user(p_user_name=>username_,p_web_password=>:P13_TEMP_PASSWORD,
+                p_developer_privs=>null,p_change_password_on_first_use=>'Y',
+                p_allow_app_building_yn=>'N',p_allow_sql_workshop_yn=>'N',
+                p_allow_websheet_dev_yn=>'N',p_allow_team_development_yn=>'N');
+              created_id_ := apex_util.get_user_id(p_username=>username_);
+              inv_data.inv_users.add_role(username_,permission_);
+              inv_data.inv_users.save_user(username_,apex_application.g_x02,apex_application.g_x03,
+                apex_application.g_x04,apex_application.g_x05,apex_application.g_x06);
+              commit;
+              created_id_ := null;
+              sys.htp.prn('{"saved":true}');
+            exception when others then
+              error_ := case when sqlcode=-20049 then substr(sqlerrm,12)
+                else 'The account could not be created. Check the workspace password policy.' end;
+              rollback;
+              if created_id_ is not null and apex_util.get_user_id(p_username=>username_)=created_id_ then
+                begin
+                  apex_util.remove_user(p_user_id=>created_id_);
+                  commit;
+                exception when others then
+                  rollback;
+                  error_ := 'The application role could not be assigned. Check the APEX workspace account.';
+                end;
+              end if;
+              apex_json.open_object;
+              apex_json.write('saved',false);
+              apex_json.write('message',error_);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 20
+            point: ajaxCallback
+        }
+    )
+    process change_user_state (
+        name: CHANGE_APPLICATION_USER_STATE
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            begin
+              case
+                when apex_application.g_x07='edit' then
+                  inv_data.inv_users.save_user(apex_application.g_x01,apex_application.g_x02,apex_application.g_x03,
+                    apex_application.g_x04,apex_application.g_x05,apex_application.g_x06);
+                when apex_application.g_x07='delete' then
+                  inv_data.inv_users.delete_user(apex_application.g_x01);
+                when apex_application.g_x07 is null then
+                  inv_data.inv_users.set_active(apex_application.g_x01,apex_application.g_x02);
+                else raise_application_error(-20049,'Choose an available action.');
+              end case;
+              commit;
+              sys.htp.prn('{"saved":true}');
+            exception when others then
+              rollback;
+              apex_json.open_object;
+              apex_json.write('saved',false);
+              apex_json.write('message',case when sqlcode=-20049
+                then substr(sqlerrm,12) else 'The account state could not be updated.' end);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 30
+            point: ajaxCallback
+        }
+    )
+)

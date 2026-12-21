@@ -1,0 +1,322 @@
+page 9999 (
+    name: Login Page
+    alias: LOGIN
+    title: Sign in to AI Document Analyzer
+    appearance {
+        pageTemplate: @/login
+        templateOptions: #DEFAULT#
+    }
+    css {
+        inline:
+        ```css
+        @media (prefers-reduced-motion: no-preference) {
+          @view-transition { navigation: auto; }
+          ::view-transition-old(root) { display: none; }
+          ::view-transition-new(root) { animation: none; }
+        }
+        .t-Login-header > img.t-Login-logo {
+          width: 5.5rem;
+          height: 5.5rem;
+          background-color: transparent;
+        }
+        .t-Login-container { padding-block-end: 2.75rem; }
+        .t-Login-containerFooter:has(.inv-credits) {
+          display: block;
+          position: fixed;
+          inset: auto 0 0;
+          padding: 0;
+          background: #161412;
+          border-block-start: 1px solid #342722;
+          color: #d5cfca;
+        }
+        .inv-credits {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: flex-end;
+          gap: .125rem .75rem;
+          min-block-size: 2.5rem;
+          padding: .375rem 1rem;
+          font-size: .75rem;
+          line-height: 1.35;
+          text-align: end;
+        }
+        .inv-credits span { display: inline-flex; align-items: center; gap: .3125rem; }
+        .inv-credits svg { color: #c74634; }
+        .inv-credits a { color: color-mix(in srgb, #c74634 80%, white); font-weight: 600; text-decoration: underline; text-underline-offset: .16em; }
+        .inv-credits a:hover { color: color-mix(in srgb, #c74634 70%, white); }
+        .inv-credits-divider { inline-size: .25rem; block-size: .25rem; border-radius: 50%; background: #837b76; }
+        @media (max-width: 36rem) {
+          .t-Login-container { padding-block-end: 4.25rem; }
+          .inv-credits .inv-credits-divider { display: none; }
+        }
+        ```
+    }
+    navigation {
+        warnOnUnsavedChanges: false
+    }
+    security {
+        authentication: public
+        pageAccessProtection: argumentsMustHaveChecksum
+        formAutoComplete: false
+    }
+
+    region example-0 (
+        name: AI Document Analyzer
+        type: staticContent
+        layout {
+            sequence: 10
+            slot: contentBody
+        }
+        appearance {
+            template: @/login
+            templateOptions: #DEFAULT#
+        }
+        image {
+            fileUrl: #APP_FILES#icons/invoice-scanner.png
+        }
+    )
+
+    region credits (
+        name: Oracle AI credits
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <div class="inv-credits">
+              <span>Made with <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></svg> at Oracle AI</span>
+              <i class="inv-credits-divider" aria-hidden="true"></i>
+              <span>Developed by <a href="https://www.linkedin.com/in/jgangini/" rel="noopener noreferrer" target="_blank">Joel Gangini</a></span>
+            </div>
+            ```
+        }
+        layout {
+            sequence: 20
+            slot: footer
+        }
+        appearance {
+            template: @/blank-with-attributes
+        }
+    )
+
+    pageItem P9999_PASSWORD (
+        type: password
+        label {
+            label: Password
+            alignment: right
+        }
+        layout {
+            sequence: 20
+            region: @example-0
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/hidden
+            templateOptions: #DEFAULT#
+            icon: fa-key
+            width: 40
+            valuePlaceholder: Password
+        }
+        validation {
+            maxLength: 100
+        }
+        advanced {
+            customAttributes: autocomplete="current-password"
+        }
+        sessionState {
+            storage: request
+        }
+    )
+
+    pageItem P9999_REMEMBER (
+        type: checkbox
+        label {
+            label: Remember username
+            alignment: right
+        }
+        layout {
+            sequence: 30
+            region: @example-0
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/hidden
+            templateOptions: #DEFAULT#
+        }
+        serverSideCondition {
+            type: expression
+            plsqlExpression: apex_authentication.persistent_cookies_enabled
+        }
+    )
+
+    pageItem P9999_USERNAME (
+        type: textField
+        label {
+            label: Username
+            alignment: right
+        }
+        layout {
+            sequence: 10
+            region: @example-0
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/hidden
+            templateOptions: #DEFAULT#
+            icon: fa-user
+            width: 40
+            valuePlaceholder: Username
+        }
+        validation {
+            maxLength: 100
+        }
+        advanced {
+            customAttributes: autocomplete="username"
+        }
+        sessionState {
+            storage: request
+        }
+    )
+
+    button login (
+        buttonName: LOGIN
+        label: Sign in
+        layout {
+            sequence: 40
+            region: @example-0
+            slot: next
+        }
+        appearance {
+            buttonTemplate: @/text
+            hot: true
+            templateOptions: #DEFAULT#
+        }
+        behavior {
+            warnOnUnsavedChanges: doNotCheck
+        }
+    )
+
+    process clear-page-s-cache (
+        name: Clear Page(s) Cache
+        type: clearSessionState
+        execution {
+            sequence: 30
+        }
+        advanced {
+            executionMappingIdentifier: 6421674299500335
+        }
+    )
+
+    process get-username-cookie (
+        name: Get Username Cookie
+        type: executeCode
+        source {
+            plsqlCode:
+                ```plsql
+                :P9999_USERNAME := apex_authentication.get_login_username_cookie;
+                :P9999_REMEMBER := case when :P9999_USERNAME is not null then 'Y' end;
+                ```
+        }
+        execution {
+            sequence: 10
+            point: beforeHeader
+        }
+        advanced {
+            executionMappingIdentifier: 6421227665500335
+        }
+    )
+
+    process login (
+        name: Login
+        type: invokeApi
+        invoke {
+            package: APEX_AUTHENTICATION
+            procedureOrFunction: LOGIN
+        }
+        execution {
+            sequence: 20
+        }
+        advanced {
+            executionMappingIdentifier: 6417912936500330
+        }
+
+        parameter p_password (
+            value {
+                type: item
+                item: P9999_PASSWORD
+            }
+            advanced {
+                displaySequence: 2
+            }
+        )
+
+        parameter p_set_persistent_auth (
+            parameter {
+                dataType: boolean
+                hasDefault: true
+            }
+            value {
+                type: apiDefault
+            }
+            advanced {
+                displaySequence: 3
+            }
+        )
+
+        parameter p_username (
+            value {
+                type: item
+                item: P9999_USERNAME
+            }
+            advanced {
+                displaySequence: 1
+            }
+        )
+
+    )
+
+    process set-username-cookie (
+        name: Set Username Cookie
+        type: invokeApi
+        invoke {
+            package: APEX_AUTHENTICATION
+            procedureOrFunction: SEND_LOGIN_USERNAME_COOKIE
+        }
+        execution {
+            sequence: 10
+        }
+        advanced {
+            executionMappingIdentifier: 6419849545500334
+        }
+
+        parameter p_consent (
+            parameter {
+                dataType: boolean
+            }
+            value {
+                type: item
+                item: P9999_REMEMBER
+            }
+            advanced {
+                displaySequence: 2
+            }
+        )
+
+        parameter p_username (
+            value {
+                type: expression
+                plsqlExpression: lower( :P9999_USERNAME )
+            }
+            advanced {
+                displaySequence: 1
+            }
+        )
+
+    )
+
+)
+
+

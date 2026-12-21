@@ -1,0 +1,250 @@
+list navigation-bar (
+    name: Navigation Bar
+
+    entry app-user (
+        label: &APP_USER.
+        icon {
+            imageIconCssClasses: fa-user
+        }
+        layout {
+            sequence: 10
+        }
+        link {
+            target: {
+                type: url
+                url: #
+            }
+        }
+        userDefinedAttributes {
+            2: has-username
+        }
+    )
+
+    entry list_item (
+        label: ---
+        layout {
+            sequence: 20
+            parentEntry: @app-user
+        }
+        link {
+            target: {
+                type: url
+                url: separator
+            }
+        }
+        serverSideCondition {
+            type: userIsAuthenticated
+        }
+    )
+
+    entry sign-out (
+        label: Sign out
+        icon {
+            imageIconCssClasses: fa-sign-out
+        }
+        layout {
+            sequence: 30
+            parentEntry: @app-user
+        }
+        link {
+            target: {
+                type: url
+                url: &LOGOUT_URL.
+            }
+        }
+        serverSideCondition {
+            type: userIsAuthenticated
+        }
+    )
+
+)
+
+list navigation-menu (
+    name: Navigation Menu
+
+    entry home (
+        label: Monitoring
+        icon {
+            imageIconCssClasses: fa-home
+        }
+        layout {
+            sequence: 10
+        }
+        link {
+            target: {
+                page: 1
+            }
+        }
+    )
+
+    entry probar-pdf (
+        label: Direct Processing
+        icon {
+            imageIconCssClasses: fa-file-pdf-o
+        }
+        layout {
+            sequence: 20
+        }
+        link {
+            target: {
+                page: 6
+            }
+        }
+        security {
+            authorizationScheme: @review
+        }
+    )
+
+    entry knowledge-graph (
+        label: Knowledge Graph
+        icon {
+            imageIconCssClasses: fa-share-alt
+        }
+        layout {
+            sequence: 30
+        }
+        link {
+            target: {
+                page: 18
+            }
+        }
+        security {
+            authorizationScheme: @review
+        }
+    )
+
+    entry dashboards (
+        label: Dashboards
+        icon {
+            imageIconCssClasses: inv-dashboard-icon
+        }
+        layout {
+            sequence: 50
+        }
+        link {
+            target: {
+                page: 15
+            }
+        }
+        security {
+            authorizationScheme: @review
+        }
+    )
+
+    entry settings (
+        label: Settings
+        icon {
+            imageIconCssClasses: inv-settings-icon
+        }
+        layout {
+            sequence: 60
+        }
+        link {
+            target: {
+                type: url
+                url: #
+            }
+        }
+        security {
+            authorizationScheme: @review
+        }
+    )
+
+    entry plantillas (
+        label: Templates
+        layout {
+            sequence: 65
+            parentEntry: @settings
+        }
+        link {
+            target: {
+                page: 4
+            }
+        }
+        security {
+            authorizationScheme: @admin
+        }
+    )
+
+    entry extraction-settings (
+        label: Extraction (VLM)
+        layout {
+            sequence: 70
+            parentEntry: @settings
+        }
+        link {
+            target: {
+                page: 10
+            }
+        }
+        security {
+            authorizationScheme: @admin
+        }
+    )
+
+    entry select-ai-rag (
+        label: Vector Search
+        layout {
+            sequence: 81
+            parentEntry: @settings
+        }
+        link {
+            target: {
+                page: 16
+            }
+        }
+        security {
+            authorizationScheme: @admin
+        }
+    )
+
+    entry select-ai-agent (
+        label: Select AI Agent
+        layout {
+            sequence: 82
+            parentEntry: @settings
+        }
+        link {
+            target: {
+                page: 17
+            }
+        }
+        security {
+            authorizationScheme: @admin
+        }
+    )
+
+    entry mcp-server (
+        label: MCP Server
+        layout {
+            sequence: 84
+            parentEntry: @settings
+        }
+        link {
+            target: {
+                page: 19
+            }
+        }
+        security {
+            authorizationScheme: @review
+        }
+    )
+
+    entry users (
+        label: Users
+        layout {
+            sequence: 90
+            parentEntry: @settings
+        }
+        link {
+            target: {
+                page: 13
+            }
+        }
+        security {
+            authorizationScheme: @admin
+        }
+    )
+
+)
+

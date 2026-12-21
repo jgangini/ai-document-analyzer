@@ -1,0 +1,201 @@
+﻿caso,serie,hilo,turno,pregunta,esperado,estado,acierto,segundos,repetición_estado,repetición_acierto,repetición_segundos
+1,rag,1,1,busca la palabra factura en el texto de Factura_BOFE179345_FICTICIO.pdf y muestra la página,evidence,sources,1,100.39,sources,1,10.719
+2,rag,1,2,en qué página de Factura_BOFE179345_FICTICIO.pdf aparece total?,evidence,sources,1,11.329,sources,1,7.5
+3,rag,1,3,muéstrame los pasajes de Factura_BOFE179345_FICTICIO.pdf que dicen nit,evidence,sources,1,9.843,sources,1,8.031
+4,rag,1,4,qué dice el texto de Factura_BOFE179345_FICTICIO.pdf sobre factura? cita la página,evidence,sources,1,9.907,sources,1,8.36
+5,rag,1,5,necesito el fragmento de Factura_BOFE179345_FICTICIO.pdf donde figura total,evidence,sources,1,10.14,sources,1,6.922
+6,graph,2,1,según el grafo con qué plantilla se extrajo Factura_BOFE179345_FICTICIO.pdf?,graph,sources,1,10.422,,,
+7,graph,2,2,qué otros PDF comparten la misma versión de plantilla que Factura_BOFE179345_FICTICIO.pdf?,neighbors,sources,1,5.218,,,
+8,graph,2,3,dame la relación del documento Factura_BOFE179345_FICTICIO.pdf con su versión de plantilla,graph,sources,1,9.829,,,
+9,graph,2,4,busca otros documentos procesados con la misma versión de plantilla que Factura_BOFE179345_FICTICIO.pdf,neighbors,sources,1,6.203,,,
+10,graph,2,5,qué versión de plantilla está vinculada a Factura_BOFE179345_FICTICIO.pdf en el grafo?,graph,sources,1,8.297,,,
+11,json,3,1,muéstrame los metadatos JSON de Factura_BOFE179345_FICTICIO.pdf,all,field_matches,1,15.531,,,
+12,json,3,2,qué valor tiene NMValor en el JSON de Factura_BOFE179345_FICTICIO.pdf?,NMValor,field_matches,1,18.859,,,
+13,json,3,3,qué número de factura figura en el JSON de Factura_BOFE179345_FICTICIO.pdf?,NMNroFactura,field_matches,1,24.969,,,
+14,json,3,4,compara el OCR con el JSON de Factura_BOFE179345_FICTICIO.pdf incluyendo coincidencias,compare,field_matches,1,8.938,,,
+15,json,3,5,hay diferencias entre el JSON y el OCR de Factura_BOFE179345_FICTICIO.pdf?,diff,field_matches,1,9.281,,,
+16,rag,4,1,busca la palabra total en el texto de Factura_BOFE186093_FICTICIO.pdf y muestra la página,evidence,sources,1,73.578,sources,1,10.812
+17,rag,4,2,en qué página de Factura_BOFE186093_FICTICIO.pdf aparece nit?,evidence,sources,1,14.859,sources,1,11.781
+18,rag,4,3,muéstrame los pasajes de Factura_BOFE186093_FICTICIO.pdf que dicen factura,evidence,sources,1,11.188,sources,1,8.422
+19,rag,4,4,qué dice el texto de Factura_BOFE186093_FICTICIO.pdf sobre total? cita la página,evidence,sources,1,12.062,sources,1,10.391
+20,rag,4,5,necesito el fragmento de Factura_BOFE186093_FICTICIO.pdf donde figura factura,evidence,sources,1,15.813,sources,1,15.203
+21,graph,5,1,según el grafo con qué plantilla se extrajo Factura_BOFE186093_FICTICIO.pdf?,graph,sources,1,8.109,,,
+22,graph,5,2,qué otros PDF comparten la misma versión de plantilla que Factura_BOFE186093_FICTICIO.pdf?,neighbors,sources,1,5.344,,,
+23,graph,5,3,dame la relación del documento Factura_BOFE186093_FICTICIO.pdf con su versión de plantilla,graph,sources,1,7.734,,,
+24,graph,5,4,busca otros documentos procesados con la misma versión de plantilla que Factura_BOFE186093_FICTICIO.pdf,neighbors,sources,1,5.078,,,
+25,graph,5,5,qué versión de plantilla está vinculada a Factura_BOFE186093_FICTICIO.pdf en el grafo?,graph,sources,1,6.329,,,
+26,json,6,1,muéstrame los metadatos JSON de Factura_BOFE186093_FICTICIO.pdf,all,field_matches,1,15.5,,,
+27,json,6,2,qué valor tiene NMValor en el JSON de Factura_BOFE186093_FICTICIO.pdf?,NMValor,field_matches,1,18.907,,,
+28,json,6,3,qué número de factura figura en el JSON de Factura_BOFE186093_FICTICIO.pdf?,NMNroFactura,field_matches,1,21.453,,,
+29,json,6,4,compara el OCR con el JSON de Factura_BOFE186093_FICTICIO.pdf incluyendo coincidencias,compare,field_matches,1,10.422,,,
+30,json,6,5,hay diferencias entre el JSON y el OCR de Factura_BOFE186093_FICTICIO.pdf?,diff,field_matches,1,10.109,,,
+31,rag,7,1,busca la palabra nit en el texto de MED-TEST-000607_DIGITAL.pdf y muestra la página,evidence,sources,1,7.829,,,
+32,rag,7,2,en qué página de MED-TEST-000607_DIGITAL.pdf aparece factura?,evidence,sources,1,9.734,,,
+33,rag,7,3,muéstrame los pasajes de MED-TEST-000607_DIGITAL.pdf que dicen total,evidence,sources,1,7.766,,,
+34,rag,7,4,qué dice el texto de MED-TEST-000607_DIGITAL.pdf sobre factura? cita la página,evidence,sources,1,8.109,,,
+35,rag,7,5,necesito el fragmento de MED-TEST-000607_DIGITAL.pdf donde figura total,evidence,sources,1,8.031,,,
+36,graph,8,1,según el grafo con qué plantilla se extrajo MED-TEST-000607_DIGITAL.pdf?,graph,sources,1,6.563,,,
+37,graph,8,2,qué otros PDF comparten la misma versión de plantilla que MED-TEST-000607_DIGITAL.pdf?,neighbors,sources,1,12.125,,,
+38,graph,8,3,dame la relación del documento MED-TEST-000607_DIGITAL.pdf con su versión de plantilla,graph,sources,1,7.125,,,
+39,graph,8,4,busca otros documentos procesados con la misma versión de plantilla que MED-TEST-000607_DIGITAL.pdf,neighbors,sources,1,8.641,,,
+40,graph,8,5,qué versión de plantilla está vinculada a MED-TEST-000607_DIGITAL.pdf en el grafo?,graph,sources,1,5.812,,,
+41,json,9,1,qué viene en el JSON adjunto a Factura_BOFE179345_FICTICIO.pdf?,all,field_matches,1,6.219,field_matches,1,6.813
+42,json,9,2,y qué dice NMValor en ese JSON?,NMValor,field_matches,1,8.64,field_matches,1,14.453
+43,json,9,3,y el número de factura del mismo JSON?,NMNroFactura,unavailable,0,83.36,field_matches,0,22.328
+44,json,9,4,para ese archivo compara todo el JSON con el OCR,compare,field_matches,0,18.843,field_matches,1,9.547
+45,json,9,5,y si solo quiero ver diferencias entre el OCR y JSON?,diff,field_matches,0,9.938,field_matches,1,15.781
+46,rag,10,1,busca la palabra factura en el texto de MED-TEST-000608_IMPRESA.pdf y muestra la página,evidence,sources,1,9.25,,,
+47,rag,10,2,en qué página de MED-TEST-000608_IMPRESA.pdf aparece total?,evidence,sources,1,7.5,,,
+48,rag,10,3,muéstrame los pasajes de MED-TEST-000608_IMPRESA.pdf que dicen factura,evidence,sources,1,7.312,,,
+49,rag,10,4,qué dice el texto de MED-TEST-000608_IMPRESA.pdf sobre total? cita la página,evidence,sources,1,15.407,,,
+50,rag,10,5,necesito el fragmento de MED-TEST-000608_IMPRESA.pdf donde figura nit,evidence,sources,1,7.625,,,
+51,graph,11,1,según el grafo con qué plantilla se extrajo MED-TEST-000608_IMPRESA.pdf?,graph,sources,1,7.109,,,
+52,graph,11,2,qué otros PDF comparten la misma versión de plantilla que MED-TEST-000608_IMPRESA.pdf?,neighbors,sources,1,6.469,,,
+53,graph,11,3,dame la relación del documento MED-TEST-000608_IMPRESA.pdf con su versión de plantilla,graph,sources,1,10.047,,,
+54,graph,11,4,busca otros documentos procesados con la misma versión de plantilla que MED-TEST-000608_IMPRESA.pdf,neighbors,sources,1,10.187,,,
+55,graph,11,5,qué versión de plantilla está vinculada a MED-TEST-000608_IMPRESA.pdf en el grafo?,graph,sources,1,7.516,,,
+56,json,12,1,qué viene en el JSON adjunto a Factura_BOFE186093_FICTICIO.pdf?,all,field_matches,1,6.531,field_matches,1,5.391
+57,json,12,2,y qué dice NMValor en ese JSON?,NMValor,field_matches,1,14.594,field_matches,1,8.641
+58,json,12,3,y el número de factura del mismo JSON?,NMNroFactura,field_matches,1,45.063,field_matches,0,30.875
+59,json,12,4,para ese archivo compara todo el JSON con el OCR,compare,field_matches,0,10.078,field_matches,1,8.875
+60,json,12,5,y si solo quiero ver diferencias entre el OCR y JSON?,diff,field_matches,1,8.953,field_matches,1,11.218
+61,rag,13,1,busca la palabra total en el texto de MED-TEST-000304_IMPRESA_RASTER.pdf y muestra la página,evidence,sources,1,9.36,,,
+62,rag,13,2,en qué página de MED-TEST-000304_IMPRESA_RASTER.pdf aparece factura?,evidence,sources,1,8.375,,,
+63,rag,13,3,muéstrame los pasajes de MED-TEST-000304_IMPRESA_RASTER.pdf que dicen total,evidence,sources,1,5.968,,,
+64,rag,13,4,qué dice el texto de MED-TEST-000304_IMPRESA_RASTER.pdf sobre nit? cita la página,evidence,sources,1,8.188,,,
+65,rag,13,5,necesito el fragmento de MED-TEST-000304_IMPRESA_RASTER.pdf donde figura factura,evidence,sources,1,11.25,,,
+66,graph,14,1,según el grafo con qué plantilla se extrajo MED-TEST-000304_IMPRESA_RASTER.pdf?,graph,sources,1,7.234,,,
+67,graph,14,2,qué otros PDF comparten la misma versión de plantilla que MED-TEST-000304_IMPRESA_RASTER.pdf?,neighbors,sources,1,6.079,,,
+68,graph,14,3,dame la relación del documento MED-TEST-000304_IMPRESA_RASTER.pdf con su versión de plantilla,graph,sources,1,8.687,,,
+69,graph,14,4,busca otros documentos procesados con la misma versión de plantilla que MED-TEST-000304_IMPRESA_RASTER.pdf,neighbors,sources,1,6.609,,,
+70,graph,14,5,qué versión de plantilla está vinculada a MED-TEST-000304_IMPRESA_RASTER.pdf en el grafo?,graph,sources,1,5.985,,,
+71,json,15,1,por favor muéstrame los metadatos JSON de Factura_BOFE179345_FICTICIO.pdf,all,field_matches,1,5.281,,,
+72,json,15,2,por favor qué valor tiene NMValor en el JSON de Factura_BOFE179345_FICTICIO.pdf?,NMValor,field_matches,1,12.969,,,
+73,json,15,3,por favor qué número de factura figura en el JSON de Factura_BOFE179345_FICTICIO.pdf?,NMNroFactura,field_matches,1,18.094,,,
+74,json,15,4,por favor compara el OCR con el JSON de Factura_BOFE179345_FICTICIO.pdf incluyendo coincidencias,compare,field_matches,1,8.765,,,
+75,json,15,5,por favor hay diferencias entre el JSON y el OCR de Factura_BOFE179345_FICTICIO.pdf?,diff,field_matches,1,9.703,,,
+76,rag,16,1,busca la palabra factura en el texto de MED-TEST-000507_DIGITAL.pdf y muestra la página,evidence,sources,1,7.14,,,
+77,rag,16,2,en qué página de MED-TEST-000507_DIGITAL.pdf aparece total?,evidence,sources,1,7.953,,,
+78,rag,16,3,muéstrame los pasajes de MED-TEST-000507_DIGITAL.pdf que dicen servicio,evidence,sources,1,12.328,,,
+79,rag,16,4,qué dice el texto de MED-TEST-000507_DIGITAL.pdf sobre factura? cita la página,evidence,sources,1,10.454,,,
+80,rag,16,5,necesito el fragmento de MED-TEST-000507_DIGITAL.pdf donde figura total,evidence,sources,1,7.078,,,
+81,graph,17,1,según el grafo con qué plantilla se extrajo MED-TEST-000507_DIGITAL.pdf?,graph,sources,1,5.532,,,
+82,graph,17,2,qué otros PDF comparten la misma versión de plantilla que MED-TEST-000507_DIGITAL.pdf?,neighbors,sources,1,5.562,,,
+83,graph,17,3,dame la relación del documento MED-TEST-000507_DIGITAL.pdf con su versión de plantilla,graph,sources,1,7.188,,,
+84,graph,17,4,busca otros documentos procesados con la misma versión de plantilla que MED-TEST-000507_DIGITAL.pdf,neighbors,sources,1,11.812,,,
+85,graph,17,5,qué versión de plantilla está vinculada a MED-TEST-000507_DIGITAL.pdf en el grafo?,graph,sources,1,5.594,,,
+86,json,18,1,por favor muéstrame los metadatos JSON de Factura_BOFE186093_FICTICIO.pdf,all,field_matches,1,3.937,,,
+87,json,18,2,por favor qué valor tiene NMValor en el JSON de Factura_BOFE186093_FICTICIO.pdf?,NMValor,field_matches,1,7.938,,,
+88,json,18,3,por favor qué número de factura figura en el JSON de Factura_BOFE186093_FICTICIO.pdf?,NMNroFactura,field_matches,1,26.969,,,
+89,json,18,4,por favor compara el OCR con el JSON de Factura_BOFE186093_FICTICIO.pdf incluyendo coincidencias,compare,field_matches,1,8.859,,,
+90,json,18,5,por favor hay diferencias entre el JSON y el OCR de Factura_BOFE186093_FICTICIO.pdf?,diff,field_matches,1,10.797,,,
+91,rag,19,1,busca la palabra total en el texto de MED-TEST-000607_DIGITAL.pdf y muestra la página,evidence,sources,1,7.594,,,
+92,rag,19,2,en qué página de MED-TEST-000607_DIGITAL.pdf aparece nit?,evidence,sources,1,7.0,,,
+93,rag,19,3,muéstrame los pasajes de MED-TEST-000607_DIGITAL.pdf que dicen factura,evidence,sources,1,6.703,,,
+94,rag,19,4,qué dice el texto de MED-TEST-000607_DIGITAL.pdf sobre total? cita la página,evidence,sources,1,12.766,,,
+95,rag,19,5,necesito el fragmento de MED-TEST-000607_DIGITAL.pdf donde figura factura,evidence,sources,1,8.937,,,
+96,graph,20,1,revisa el grafo y dime la plantilla utilizada para MED-TEST-000607_DIGITAL.pdf?,graph,sources,1,3.954,sources,1,4.813
+97,graph,20,2,cuáles archivos comparten la misma versión de plantilla que MED-TEST-000607_DIGITAL.pdf?,neighbors,sources,1,5.093,sources,1,6.922
+98,graph,20,3,muéstrame en el grafo el vínculo de MED-TEST-000607_DIGITAL.pdf con su versión de plantilla,graph,unavailable,0,6.469,sources,1,4.844
+99,graph,20,4,busca en el grafo otros archivos con la misma versión de plantilla que MED-TEST-000607_DIGITAL.pdf,neighbors,sources,1,6.391,sources,1,6.937
+100,graph,20,5,qué plantilla y versión están asociadas a MED-TEST-000607_DIGITAL.pdf en el grafo?,graph,sources,1,10.734,sources,1,5.531
+101,json,21,1,me ayudas con esto? qué viene en el JSON adjunto a Factura_BOFE179345_FICTICIO.pdf?,all,field_matches,1,7.093,field_matches,1,8.766
+102,json,21,2,me ayudas con esto? y qué dice NMValor en ese JSON?,NMValor,field_matches,1,10.375,field_matches,1,14.031
+103,json,21,3,me ayudas con esto? y el número de factura del mismo JSON?,NMNroFactura,field_matches,1,15.828,field_matches,1,35.844
+104,json,21,4,me ayudas con esto? para ese archivo compara todo el JSON con el OCR,compare,field_matches,0,9.407,field_matches,1,9.75
+105,json,21,5,me ayudas con esto? y si solo quiero ver diferencias entre el OCR y JSON?,diff,field_matches,1,8.0,field_matches,1,15.875
+106,rag,22,1,busca la palabra nit en el texto de MED-TEST-000304_IMPRESA_RASTER.pdf y muestra la página,evidence,sources,1,6.797,,,
+107,rag,22,2,en qué página de MED-TEST-000304_IMPRESA_RASTER.pdf aparece factura?,evidence,sources,1,8.109,,,
+108,rag,22,3,muéstrame los pasajes de MED-TEST-000304_IMPRESA_RASTER.pdf que dicen total,evidence,sources,1,5.609,,,
+109,rag,22,4,qué dice el texto de MED-TEST-000304_IMPRESA_RASTER.pdf sobre factura? cita la página,evidence,sources,1,12.235,,,
+110,rag,22,5,necesito el fragmento de MED-TEST-000304_IMPRESA_RASTER.pdf donde figura total,evidence,sources,1,7.531,,,
+111,graph,23,1,revisa el grafo y dime la plantilla utilizada para MED-TEST-000304_IMPRESA_RASTER.pdf?,graph,sources,1,5.312,,,
+112,graph,23,2,cuáles archivos comparten la misma versión de plantilla que MED-TEST-000304_IMPRESA_RASTER.pdf?,neighbors,sources,1,5.516,,,
+113,graph,23,3,muéstrame en el grafo el vínculo de MED-TEST-000304_IMPRESA_RASTER.pdf con su versión de plantilla,graph,sources,1,7.781,,,
+114,graph,23,4,busca en el grafo otros archivos con la misma versión de plantilla que MED-TEST-000304_IMPRESA_RASTER.pdf,neighbors,sources,1,6.172,,,
+115,graph,23,5,qué plantilla y versión están asociadas a MED-TEST-000304_IMPRESA_RASTER.pdf en el grafo?,graph,sources,1,5.656,,,
+116,json,24,1,me ayudas con esto? qué viene en el JSON adjunto a Factura_BOFE186093_FICTICIO.pdf?,all,field_matches,1,6.64,field_matches,1,7.828
+117,json,24,2,me ayudas con esto? y qué dice NMValor en ese JSON?,NMValor,field_matches,1,9.938,field_matches,1,14.219
+118,json,24,3,me ayudas con esto? y el número de factura del mismo JSON?,NMNroFactura,field_matches,1,21.547,field_matches,1,16.531
+119,json,24,4,me ayudas con esto? para ese archivo compara todo el JSON con el OCR,compare,field_matches,0,8.625,field_matches,1,7.219
+120,json,24,5,me ayudas con esto? y si solo quiero ver diferencias entre el OCR y JSON?,diff,field_matches,1,14.062,field_matches,1,12.922
+121,rag,25,1,busca la palabra factura en el texto de Factura_BOFE186093_FICTICIO.pdf y muestra la página,evidence,sources,1,8.656,,,
+122,rag,25,2,en qué página de Factura_BOFE186093_FICTICIO.pdf aparece total?,evidence,sources,1,8.625,,,
+123,rag,25,3,muéstrame los pasajes de Factura_BOFE186093_FICTICIO.pdf que dicen factura,evidence,sources,1,6.453,,,
+124,rag,25,4,qué dice el texto de Factura_BOFE186093_FICTICIO.pdf sobre total? cita la página,evidence,sources,1,7.422,,,
+125,rag,25,5,necesito el fragmento de Factura_BOFE186093_FICTICIO.pdf donde figura nit,evidence,sources,1,12.031,,,
+126,graph,26,1,revisa el grafo y dime la plantilla utilizada para Factura_BOFE186093_FICTICIO.pdf?,graph,sources,1,6.64,,,
+127,graph,26,2,cuáles archivos comparten la misma versión de plantilla que Factura_BOFE186093_FICTICIO.pdf?,neighbors,sources,1,5.391,,,
+128,graph,26,3,muéstrame en el grafo el vínculo de Factura_BOFE186093_FICTICIO.pdf con su versión de plantilla,graph,sources,1,4.625,,,
+129,graph,26,4,busca en el grafo otros archivos con la misma versión de plantilla que Factura_BOFE186093_FICTICIO.pdf,neighbors,sources,1,5.609,,,
+130,graph,26,5,qué plantilla y versión están asociadas a Factura_BOFE186093_FICTICIO.pdf en el grafo?,graph,sources,1,5.094,,,
+131,json,27,1,"necesito revisar algo, muéstrame los metadatos JSON de Factura_BOFE179345_FICTICIO.pdf",all,field_matches,1,5.718,,,
+132,json,27,2,"necesito revisar algo, qué valor tiene NMValor en el JSON de Factura_BOFE179345_FICTICIO.pdf?",NMValor,field_matches,1,10.579,,,
+133,json,27,3,"necesito revisar algo, qué número de factura figura en el JSON de Factura_BOFE179345_FICTICIO.pdf?",NMNroFactura,field_matches,1,17.875,,,
+134,json,27,4,"necesito revisar algo, compara el OCR con el JSON de Factura_BOFE179345_FICTICIO.pdf incluyendo coincidencias",compare,field_matches,1,11.718,,,
+135,json,27,5,"necesito revisar algo, hay diferencias entre el JSON y el OCR de Factura_BOFE179345_FICTICIO.pdf?",diff,field_matches,1,11.266,,,
+136,rag,28,1,busca la palabra total en el texto de Factura_BOFE179345_FICTICIO.pdf y muestra la página,evidence,sources,1,7.109,,,
+137,rag,28,2,en qué página de Factura_BOFE179345_FICTICIO.pdf aparece factura?,evidence,sources,1,8.032,,,
+138,rag,28,3,muéstrame los pasajes de Factura_BOFE179345_FICTICIO.pdf que dicen total,evidence,sources,1,9.89,,,
+139,rag,28,4,qué dice el texto de Factura_BOFE179345_FICTICIO.pdf sobre nit? cita la página,evidence,sources,1,12.5,,,
+140,rag,28,5,necesito el fragmento de Factura_BOFE179345_FICTICIO.pdf donde figura factura,evidence,sources,1,8.563,,,
+141,graph,29,1,revisa el grafo y dime la plantilla utilizada para Factura_BOFE179345_FICTICIO.pdf?,graph,sources,1,6.672,,,
+142,graph,29,2,cuáles archivos comparten la misma versión de plantilla que Factura_BOFE179345_FICTICIO.pdf?,neighbors,sources,1,6.5,,,
+143,graph,29,3,muéstrame en el grafo el vínculo de Factura_BOFE179345_FICTICIO.pdf con su versión de plantilla,graph,sources,1,5.765,,,
+144,graph,29,4,busca en el grafo otros archivos con la misma versión de plantilla que Factura_BOFE179345_FICTICIO.pdf,neighbors,sources,1,9.563,,,
+145,graph,29,5,qué plantilla y versión están asociadas a Factura_BOFE179345_FICTICIO.pdf en el grafo?,graph,sources,1,8.141,,,
+146,json,30,1,"necesito revisar algo, muéstrame los metadatos JSON de Factura_BOFE186093_FICTICIO.pdf",all,field_matches,1,6.578,field_matches,1,4.11
+147,json,30,2,"necesito revisar algo, qué valor tiene NMValor en el JSON de Factura_BOFE186093_FICTICIO.pdf?",NMValor,field_matches,1,9.719,field_matches,1,9.234
+148,json,30,3,"necesito revisar algo, qué número de factura figura en el JSON de Factura_BOFE186093_FICTICIO.pdf?",NMNroFactura,field_matches,1,23.812,field_matches,1,33.328
+149,json,30,4,"necesito revisar algo, compara el OCR con el JSON de Factura_BOFE186093_FICTICIO.pdf incluyendo coincidencias",compare,unavailable,0,13.61,field_matches,1,10.797
+150,json,30,5,"necesito revisar algo, hay diferencias entre el JSON y el OCR de Factura_BOFE186093_FICTICIO.pdf?",diff,field_matches,1,7.656,field_matches,1,12.015
+151,memory,31,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000607_DIGITAL.pdf,evidence,sources,1,9.578,,,
+152,memory,31,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,15.297,,,
+153,memory,31,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,16.437,,,
+154,memory,31,4,y qué versión de plantilla tiene MED-TEST-000304_IMPRESA_RASTER.pdf según el grafo?,graph,sources,1,6.406,,,
+155,memory,31,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,7.032,,,
+156,memory,32,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000304_IMPRESA_RASTER.pdf,evidence,sources,1,10.25,,,
+157,memory,32,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,14.812,,,
+158,memory,32,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,11.828,,,
+159,memory,32,4,y qué versión de plantilla tiene MED-TEST-000507_DIGITAL.pdf según el grafo?,graph,sources,1,5.141,,,
+160,memory,32,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,6.641,,,
+161,memory,33,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000507_DIGITAL.pdf,evidence,sources,1,6.453,,,
+162,memory,33,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,11.188,,,
+163,memory,33,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,9.359,,,
+164,memory,33,4,y qué versión de plantilla tiene MED-TEST-000608_IMPRESA.pdf según el grafo?,graph,sources,1,5.672,,,
+165,memory,33,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,7.844,,,
+166,memory,34,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000608_IMPRESA.pdf,evidence,sources,1,6.156,,,
+167,memory,34,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,15.594,,,
+168,memory,34,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,12.125,,,
+169,memory,34,4,y qué versión de plantilla tiene MED-TEST-000607_DIGITAL.pdf según el grafo?,graph,sources,1,6.156,,,
+170,memory,34,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,5.969,,,
+171,memory,35,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000607_DIGITAL.pdf,evidence,sources,1,8.343,,,
+172,memory,35,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,14.313,,,
+173,memory,35,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,11.812,,,
+174,memory,35,4,y qué versión de plantilla tiene MED-TEST-000507_DIGITAL.pdf según el grafo?,graph,sources,1,6.047,,,
+175,memory,35,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,7.172,,,
+176,memory,36,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000304_IMPRESA_RASTER.pdf,evidence,sources,1,7.453,,,
+177,memory,36,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,13.766,,,
+178,memory,36,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,9.422,,,
+179,memory,36,4,y qué versión de plantilla tiene MED-TEST-000608_IMPRESA.pdf según el grafo?,graph,sources,1,5.703,,,
+180,memory,36,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,6.125,,,
+181,memory,37,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000507_DIGITAL.pdf,evidence,sources,1,6.438,,,
+182,memory,37,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,9.5,,,
+183,memory,37,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,17.125,,,
+184,memory,37,4,y qué versión de plantilla tiene MED-TEST-000607_DIGITAL.pdf según el grafo?,graph,sources,1,5.875,,,
+185,memory,37,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,7.062,,,
+186,memory,38,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000608_IMPRESA.pdf,evidence,sources,1,6.828,,,
+187,memory,38,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,13.594,,,
+188,memory,38,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,10.875,,,
+189,memory,38,4,y qué versión de plantilla tiene MED-TEST-000304_IMPRESA_RASTER.pdf según el grafo?,graph,sources,1,6.75,,,
+190,memory,38,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,11.5,,,
+191,memory,39,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000607_DIGITAL.pdf,evidence,sources,1,8.531,,,
+192,memory,39,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,14.172,,,
+193,memory,39,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,9.75,,,
+194,memory,39,4,y qué versión de plantilla tiene MED-TEST-000608_IMPRESA.pdf según el grafo?,graph,sources,1,5.172,,,
+195,memory,39,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,6.828,,,
+196,memory,40,1,busca el pasaje donde aparece total en el texto del PDF MED-TEST-000304_IMPRESA_RASTER.pdf,evidence,sources,1,7.64,,,
+197,memory,40,2,y en qué página de ese mismo PDF aparece la palabra factura?,evidence,sources,1,13.688,,,
+198,memory,40,3,según el grafo con qué plantilla procesaron ese mismo archivo?,graph,sources,1,15.781,,,
+199,memory,40,4,y qué versión de plantilla tiene MED-TEST-000607_DIGITAL.pdf según el grafo?,graph,sources,1,5.547,,,
+200,memory,40,5,qué otros documentos comparten la versión de plantilla de este último PDF?,neighbors,sources,1,7.609,,,

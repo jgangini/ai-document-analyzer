@@ -1,0 +1,474 @@
+page 12 (
+    name: Select AI
+    alias: QUERY-SETTINGS
+    title: Select AI Agent Framework
+    appearance {
+        pageTemplate: @/standard
+    }
+    security {
+        authorizationScheme: @admin
+        pageAccessProtection: argumentsMustHaveChecksum
+    }
+    css {
+        inline:
+        ```css
+        #inv-query-layout > [hidden] { display: none; }
+        .inv-query-settings .inv-settings-body { display: flex; flex-direction: column; gap: 1rem; }
+        .inv-query-settings .inv-settings-body > p { margin: 0; }
+        .inv-query-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 13rem); gap: 1rem; }
+        @container (max-width: 32rem) { .inv-query-controls { grid-template-columns: minmax(0, 1fr); } }
+        #inv-query-status:empty { display: none; }
+        .inv-prompt-field { margin-block-end: .75rem; }
+        .inv-prompt-field textarea {
+          border: 0; background: transparent; font: inherit; resize: vertical;
+          padding: .25rem .65rem; min-block-size: 4rem; color: inherit;
+        }
+        .inv-prompt-field textarea:focus { outline-offset: -2px; }
+        .inv-prompt-field small {
+          align-self: flex-end; padding: 0 .65rem .375rem;
+          color: var(--inv-neutral-muted); font-size: .8125rem; font-variant-numeric: tabular-nums;
+        }
+        .inv-sql-toolbar #inv-prompt-run {
+          color: white; background: var(--inv-neutral-ink); border-color: transparent;
+        }
+        #inv-prompt-run:disabled { opacity: .5; cursor: default; }
+        #inv-prompt-answer { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+        #inv-prompt-answer:empty { display: none; }
+        ```
+    }
+    javaScript {
+        fileUrls: #APP_FILES#invoice-editor.js?v=36
+        executeWhenPageLoads:
+        ```javascript
+        (() => {
+          InvoiceEditor.queryGuide();
+          const panel = document.querySelector(".inv-query-settings");
+          const model = panel.querySelector("#inv-query-model");
+          const maximum = panel.querySelector("#inv-query-maximum");
+          const status = panel.querySelector("#inv-query-status");
+          const save = panel.querySelector(".inv-query-save");
+          const dialog = panel.querySelector("dialog");
+          const question = document.getElementById("inv-prompt-question");
+          const counter = document.getElementById("inv-prompt-count");
+          const run = document.getElementById("inv-prompt-run");
+          const answer = document.getElementById("inv-prompt-answer");
+          let saved, running = false, saving = false;
+
+          function updatePrompt() {
+            const limit = saved?.maxQuestionChars;
+            const available = saved?.ready && saved.enabled === "Y";
+            if (limit) question.maxLength = limit;
+            question.disabled = !available || saving || running;
+            counter.textContent = limit ? question.value.length + " / " + limit : "";
+            run.disabled = question.disabled || !question.value.trim() || question.value.length > limit;
+          }
+
+          question.addEventListener("input", () => {
+            answer.textContent = "";
+            updatePrompt();
+          });
+          run.addEventListener("click", async () => {
+            if (run.disabled) return;
+            running = true;
+            updateControls();
+            answer.textContent = "Running…";
+            try {
+              const reply = await apex.server.process("TEST_QUERY_PROMPT", {x01:question.value},
+                {timeout:90000, error() {}});
+              answer.textContent = reply?.answer || reply?.message || "The model returned no answer.";
+            } catch {
+              answer.textContent = "Could not run the prompt. Check the profile and try again.";
+            } finally {
+              running = false;
+              updateControls();
+            }
+          });
+
+          function updateControls(busy = false) {
+            saving = busy;
+            updatePrompt();
+            panel.setAttribute("aria-busy", String(busy));
+            model.disabled = maximum.disabled = busy || !saved;
+            save.disabled = busy || running || !saved?.ready ||
+              !maximum.validity.valid || (saved.enabled === "Y" &&
+               maximum.valueAsNumber === saved.maxQuestionChars && model.value === saved.model);
+          }
+
+          function applySettings(reply) {
+            if (!Array.isArray(reply?.models) || !reply.models.includes(reply.model) ||
+                !reply.models.every(id => typeof id === "string" && id) ||
+                !["Y", "N"].includes(reply.enabled) ||
+                ![0, 1].includes(reply.ready) ||
+                !Number.isInteger(reply.maxQuestionChars) || reply.maxQuestionChars < Number(maximum.min) ||
+                reply.maxQuestionChars > Number(maximum.max)) {
+              throw new Error("Invalid Select AI settings");
+            }
+            model.replaceChildren(...reply.models.map(id => new Option(id, id)));
+            model.value = reply.model;
+            maximum.value = reply.maxQuestionChars;
+            saved = reply;
+            answer.textContent = "";
+            document.getElementById("inv-prompt-attributes").textContent = JSON.stringify({model:reply.model});
+            status.textContent = !reply.ready ? "The configured model is unavailable."
+              : reply.enabled === "Y" ? "" : "Save and confirm the data transfer to start using Select AI.";
+          }
+
+          async function loadSettings() {
+            updateControls(true);
+            try {
+              applySettings(await apex.server.process("READ_QUERY_SETTINGS", {}, {timeout: 20000, error() {}}));
+            } catch {
+              status.textContent = "The Select AI settings could not be loaded.";
+            } finally {
+              updateControls();
+            }
+          }
+
+          async function saveSettings() {
+            dialog.close();
+            updateControls(true);
+            try {
+              const reply = await apex.server.process("SAVE_QUERY_SETTINGS", {
+                x03: "Y",
+                x04: String(maximum.valueAsNumber), x05: model.value
+              }, {timeout: 20000, error() {}});
+              if (reply?.saved !== true) {
+                status.textContent = reply?.message || "The Select AI settings could not be saved.";
+                return;
+              }
+              applySettings(reply.settings);
+              apex.message.showPageSuccess("Settings saved.");
+            } catch {
+              status.textContent = "The save could not be confirmed. Reload this page to check the saved values.";
+            } finally {
+              updateControls();
+            }
+          }
+
+          panel.addEventListener("input", () => {
+            updateControls();
+            status.textContent = maximum.validity.valid ? "" : "Enter a whole number from " + maximum.min + " to " + maximum.max + ".";
+          });
+          model.addEventListener("change", () => updateControls());
+          save.addEventListener("click", () => {
+            dialog.querySelector("p").textContent = "Save the question limit and diagnostic model " + model.value +
+              "? Profile models stay unchanged. Questions, instructions and template field metadata go to xAI through OCI Generative AI.";
+            dialog.showModal();
+          });
+          dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+          dialog.querySelector("[data-confirm]").addEventListener("click", saveSettings);
+          loadSettings();
+        })();
+        ```
+    }
+    region query_settings (
+        name: Select AI
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <div class="inv-select-layout" id="inv-query-layout">
+              <section id="inv-query-settings" class="inv-settings-block inv-query-settings" aria-labelledby="inv-query-title">
+                <header class="inv-settings-heading">
+                  <h2 id="inv-query-title">Chat controls</h2>
+                  <button type="button" class="t-Button t-Button--hot inv-query-save" disabled>Save</button>
+                </header>
+                <div class="inv-settings-body inv-scroll-frame">
+                  <p><a href="f?p=&APP_ID.:17:&APP_SESSION.">Back to Agent Flow</a> to edit team instructions.</p>
+                  <p id="inv-model-help">Model applies only to the isolated diagnostic in step 2. Change agent and tool models in Profiles.</p>
+                  <div class="inv-query-controls">
+                    <label class="inv-inset-label"><span>Model</span>
+                      <select id="inv-query-model" aria-describedby="inv-model-help inv-query-status" disabled>
+                        <option value=""></option>
+                      </select>
+                    </label>
+                    <label class="inv-inset-label"><span>Max characters per question</span>
+                      <input id="inv-query-maximum" type="number" min="1" max="1000" step="1" required disabled>
+                    </label>
+                  </div>
+                  <p id="inv-query-status" role="status"></p>
+                  <dialog class="inv-batch-dialog" data-review aria-labelledby="inv-query-confirm-title" aria-describedby="inv-query-confirm-text">
+                    <div class="inv-batch-dialog-body">
+                      <h2 id="inv-query-confirm-title">Save Select AI settings?</h2>
+                      <p id="inv-query-confirm-text"></p>
+                      <div class="inv-review-actions">
+                        <button type="button" class="t-Button" data-cancel autofocus>Cancel</button>
+                        <button type="button" class="t-Button t-Button--hot" data-confirm>Save</button>
+                      </div>
+                    </div>
+                  </dialog>
+                </div>
+              </section>
+              <aside class="inv-settings-block inv-query-guide" aria-labelledby="inv-query-guide-title">
+                <header class="inv-settings-heading">
+                  <h2 id="inv-query-guide-title">Query</h2>
+                  <button type="button" id="inv-toggle-steps" class="t-Button" aria-label="Expand all steps" title="Expand all steps" aria-controls="inv-query-steps" aria-expanded="false"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path data-expand d="m7 10 5-5 5 5m-10 4 5 5 5-5"/><path data-collapse d="m7 5 5 5 5-5m-10 14 5-5 5 5"/></svg></button>
+                </header>
+                <div id="inv-query-steps" class="inv-settings-body inv-scroll-frame" tabindex="0" role="region" aria-labelledby="inv-query-guide-title">
+                  <details>
+                    <summary>1. Create and check the profile</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p>During deployment, <code>ADMIN</code> grants access to Select AI and enables the database resource principal for <code>INV_DATA</code>. The OCI policy must allow model inference.</p>
+                    <pre><code>grant execute on dbms_cloud_ai to INV_DATA;
+            begin
+              dbms_cloud_admin.enable_resource_principal(
+                username =&gt; 'INV_DATA');
+            end;
+            /</code></pre>
+                    <p>Deployment creates missing profiles and preserves existing ones. Use Profiles to review dependencies and change a model. This example shows the initial diagnostic profile.</p>
+                    <pre><code>declare
+              config clob;
+              existing number;
+            begin
+              select json_object(
+                'provider' value 'oci',
+                'credential_name' value 'OCI$RESOURCE_PRINCIPAL',
+                'region' value :region,
+                'oci_compartment_id' value :compartment_id,
+                'model' value 'xai.grok-4.7',
+                'object_list' value json_array(
+                  json_object('owner' value 'INV_DATA',
+                    'name' value 'INV_AI_MONITORING'),
+                  json_object('owner' value 'INV_DATA',
+                    'name' value 'INV_AI_TEMPLATES'),
+                  json_object('owner' value 'INV_DATA',
+                    'name' value 'INV_AI_AMOUNTS')),
+                'comments' value 'true' format json,
+                'constraints' value 'true' format json,
+                'enforce_object_list' value 'true' format json,
+                'conversation' value 'false' format json,
+                'temperature' value 0,
+                'max_tokens' value 400 returning clob)
+              into config from dual;
+
+              select count(*) into existing
+              from user_cloud_ai_profiles
+              where profile_name = 'INV_QUERY_AGENT';
+
+              if existing = 0 then
+                dbms_cloud_ai.create_profile(
+                  profile_name =&gt; 'INV_QUERY_AGENT',
+                  attributes =&gt; config);
+              end if;
+            end;
+            /</code></pre>
+                    <p>Check the current profile without changing it.</p>
+                    <pre data-check="profile"><code>select profile_name, status
+            from user_cloud_ai_profiles
+            where profile_name = 'INV_QUERY_AGENT'</code></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>2. Run an isolated model diagnostic</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p>To ask a team, start a new conversation in AI Assistant. This diagnostic checks the saved model and bypasses the team, its rules and its tools.</p>
+                    <pre data-check="settings"><code>select model_id, max_question_chars,
+                   length(instructions) as instruction_chars
+            from inv_query_setting
+            where id = 1</code></pre>
+                    <p>For this test, <code>:attributes</code> overrides the profile's default model with the saved selection.</p>
+                    <pre><code>select json_object('model' value model_id returning clob)
+              as attributes
+            from inv_query_setting where id = 1;</code></pre>
+                    <pre id="inv-prompt-attributes" aria-label="Saved model attributes"></pre>
+                    <p><code>:prompt</code> is the question below. This test sends it to the saved model without document data, query instructions or chat history.</p>
+                    <label class="inv-inset-label inv-prompt-field"><span id="inv-prompt-label">Question</span>
+                      <textarea id="inv-prompt-question" class="inv-scroll-frame" rows="3" aria-labelledby="inv-prompt-label" aria-describedby="inv-prompt-count" disabled></textarea>
+                      <small id="inv-prompt-count"></small>
+                    </label>
+                    <button type="button" id="inv-prompt-run" aria-controls="inv-prompt-answer" disabled>Run diagnostic</button>
+                    <pre data-action="inv-prompt-run"><code>select dbms_cloud_ai.generate(
+              prompt =&gt; :prompt,
+              profile_name =&gt; 'INV_QUERY_AGENT',
+              action =&gt; 'chat',
+              attributes =&gt; :attributes
+            ) as answer from dual;</code></pre>
+                    <pre id="inv-prompt-answer" role="status" aria-label="Model response" tabindex="0"></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>3. Check document access</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p><code>INV_ACCESS_FILES</code> filters PDFs by the current APEX user and group memberships. This example counts visible PDFs in an authenticated application session.</p>
+                    <pre data-check="access"><code>select source, count(*) as pdf_count
+            from inv_access_files
+            group by source</code></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>4. Read the result</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p><code>INV_AI_MONITORING</code> counts executions. <code>INV_AI_AMOUNTS</code> keeps currencies separate. Use SQL in a chat response to inspect the generated query.</p>
+                    <pre data-check="totals"><code>select field_key, currency_code,
+                     sum(amount) as total
+            from inv_ai_amounts
+            group by field_key, currency_code
+            order by field_key, currency_code</code></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>5. Check the native profiles</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p>Check the SQL, retrieval and embedding profiles used by <code>INV_NATIVE_AGENT</code>. Select AI Agent shows which tools are registered.</p>
+                    <pre data-check="native_profiles"><code>select profile_name, status
+            from user_cloud_ai_profiles
+            where profile_name in (
+              'INV_NATIVE_SQL', 'INV_NATIVE_RAG', 'INV_NATIVE_EMBED'
+            )
+            order by profile_name</code></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>6. Check saved activity</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p>Compare the number of saved responses for each route. A cancelled request or an unavailable service leaves no saved response.</p>
+                    <pre data-check="activity"><code>select json_value(answer, '$.route') as route,
+                   count(*) as responses
+            from inv_query_turn
+            where json_value(answer, '$.route') in ('sql', 'sql+graph_rag', 'rag')
+            group by json_value(answer, '$.route')</code></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>7. Verify database capabilities</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p>Check access to the agent package and the privileges for property graphs and local models. Only the database owner needs these privileges.</p>
+                    <pre data-check="privileges"><code>select privilege from session_privs
+            where privilege in
+              ('CREATE PROPERTY GRAPH','CREATE MINING MODEL')
+            union all
+            select privilege || ' ON ' || table_name
+            from user_tab_privs_recd
+            where (owner, table_name) in (
+              select table_owner, table_name
+              from all_synonyms
+              where synonym_name = 'DBMS_CLOUD_AI_AGENT'
+            ) and privilege = 'EXECUTE'</code></pre>
+                    </div></div>
+                  </details>
+                  <details>
+                    <summary>8. Inspect local evidence</summary>
+                    <div class="t-acc-panel"><div class="t-acc-panel-inner">
+                    <p>The optional evidence module uses a local ONNX model. Its graph connects each visible PDF to the template version and page fragments. These checks are separate from chat routing.</p>
+                    <pre data-check="embeddings"><code>select model_name from user_mining_models
+            where mining_function = 'EMBEDDING'</code></pre>
+                    <p>Run the graph query in an authorized application session. A session without an operator sees no paths.</p>
+                    <pre data-check="graph"><code>select count(*) visible_fragments
+            from graph_table(inv_evidence_graph
+              match (d is visible_pdf)
+                -[e is contains_fragment]-&gt;(f is fragment)
+              columns (f.page_no as page_num))</code></pre>
+                    </div></div>
+                  </details>
+                </div>
+              </aside>
+            </div>
+            ```
+        }
+        layout {
+            sequence: 10
+            slot: body
+        }
+        appearance {
+            template: @/blank-with-attributes
+        }
+    )
+    process read_settings (
+        name: READ_QUERY_SETTINGS
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            begin
+              sys.htp.prn(inv_data.inv_query.preferences());
+            end;
+            ```
+        }
+        execution {
+            sequence: 10
+            point: ajaxCallback
+        }
+    )
+    process save_settings (
+        name: SAVE_QUERY_SETTINGS
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              settings_ varchar2(16000);
+            begin
+              settings_ := inv_data.inv_query.preferences();
+              inv_data.inv_query.save('Y',json_value(settings_,'$.instructions' returning varchar2(8000)),apex_application.g_x03,
+                apex_application.g_x04,apex_application.g_x05);
+              settings_ := inv_data.inv_query.preferences();
+              commit;
+              sys.htp.prn('{"saved":true,"settings":'||settings_||'}');
+            exception when others then
+              rollback;
+              apex_json.open_object;
+              apex_json.write('saved',false);
+              apex_json.write('message',case when sqlcode=-20048
+                then substr(sqlerrm,12) else 'The Select AI settings could not be saved.' end);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 20
+            point: ajaxCallback
+        }
+    )
+    process preview_markdown (
+        name: PREVIEW_QUERY_MARKDOWN
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              html_ clob;
+            begin
+              inv_data.inv_ui.require_permission('ADMIN');
+              html_ := apex_markdown.to_html(
+                p_markdown => substr(apex_application.g_x01, 1, 2000),
+                p_embedded_html_mode => apex_markdown.c_embedded_html_escape
+              );
+              apex_json.open_object;
+              apex_json.write('html', html_);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 30
+            point: ajaxCallback
+        }
+    )
+    process test_prompt (
+        name: TEST_QUERY_PROMPT
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              answer_ clob;
+            begin
+              answer_ := inv_data.inv_query.test_prompt(apex_application.g_x01);
+              apex_json.open_object;
+              apex_json.write('answer',answer_);
+              apex_json.close_object;
+            exception when others then
+              apex_json.open_object;
+              apex_json.write('message',case when sqlcode=-20057
+                then 'Question too long. Reload to check the saved limit.'
+                else 'Could not run the prompt. Check the profile and try again.' end);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 40
+            point: ajaxCallback
+        }
+    )
+)

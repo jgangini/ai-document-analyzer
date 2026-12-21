@@ -1,0 +1,198 @@
+{
+  "name": "Invoice Catalog",
+  "fields": [
+    {
+      "id": "F-01",
+      "group": "Principales",
+      "key": "nit_emisor",
+      "label": "NIT del emisor",
+      "type": "string",
+      "definition": "Identificador tributario de quien emite la factura.",
+      "exclusions": "Usar el NIT del emisor. Excluir los del receptor, pagador, paciente y terceros. Dejar sin resolver las coincidencias múltiples plausibles.",
+      "normalization": "Conservar el guion, el dígito de verificación y los ceros iniciales. Usar un valor separado para las comparaciones.",
+      "source": "Documento o escaneo. Comparar con el NIT del prestador en P8.",
+      "applicability": "required",
+      "labels": [
+        "NIT emisor",
+        "NIT del emisor",
+        "NIT del prestador"
+      ]
+    },
+    {
+      "id": "F-02",
+      "group": "Principales",
+      "key": "anio_factura",
+      "label": "Año de expedición",
+      "type": "string",
+      "definition": "Año de la fecha de expedición de la factura.",
+      "exclusions": "Usar el año de cuatro dígitos de la fecha de expedición visible. Excluir períodos de servicio, fechas de radicación, vencimiento e impresión.",
+      "normalization": "Usar AAAA. Emplear la fecha de creación de P8 requiere autorización expresa.",
+      "source": "Documento o escaneo. P8 guarda por separado la fecha de creación del registro.",
+      "applicability": "required",
+      "labels": [
+        "Fecha de expedición",
+        "Fecha de emisión"
+      ],
+      "format": "year"
+    },
+    {
+      "id": "F-03",
+      "group": "Principales",
+      "key": "numero_factura",
+      "label": "Número de factura",
+      "type": "string",
+      "definition": "Identificador alfanumérico asignado por el emisor, incluido el prefijo cuando figure.",
+      "exclusions": "Usar el número principal de factura. Excluir CUFE, identificador de P8, número de soporte, autorización y radicado. Si aparecen varias facturas, aplicar un criterio de selección.",
+      "normalization": "Conservar prefijos, guiones y ceros iniciales. Aplicar por separado cualquier criterio adicional de comparación.",
+      "source": "Documento o escaneo. Comparar con el número de factura registrado en P8.",
+      "applicability": "required",
+      "labels": [
+        "Número de factura",
+        "Factura No.",
+        "Factura de servicios medicos"
+      ]
+    },
+    {
+      "id": "F-04",
+      "group": "Principales",
+      "key": "cufe",
+      "label": "Código único de factura electrónica (CUFE)",
+      "type": "string",
+      "definition": "Código único de factura electrónica, registrado por separado del número de factura.",
+      "exclusions": "Usar el CUFE legible y visible en la factura. Excluir el número de factura, el CUDE y los metadatos externos.",
+      "normalization": "Conservar el código completo como texto. Marcarlo como ausente cuando la factura no lo muestre.",
+      "source": "Mantener cualquier CUFE de P8 separado de la evidencia del documento. El piloto lee archivos PDF.",
+      "applicability": "optional",
+      "labels": [
+        "CUFE"
+      ]
+    },
+    {
+      "id": "F-05",
+      "group": "Adicionales",
+      "key": "fecha_expedicion",
+      "label": "Fecha de expedición",
+      "type": "date",
+      "definition": "Fecha en que el emisor expidió la factura. Esta fecha también determina el año de expedición.",
+      "exclusions": "Buscar la fecha de expedición explícita. Excluir las fechas de ingreso a P8, prestación del servicio, radicación y vencimiento.",
+      "normalization": "Conservar el texto original junto con la fecha normalizada. Resolver el orden del día y el mes solo si es inequívoco.",
+      "source": "Imagen del documento. La fecha de creación en P8 puede diferir de la fecha de expedición.",
+      "applicability": "optional",
+      "labels": [
+        "Fecha de expedición",
+        "Fecha de emisión"
+      ]
+    },
+    {
+      "id": "F-06",
+      "group": "Adicionales",
+      "key": "alfa_factura",
+      "label": "Código alfa de la factura",
+      "type": "string",
+      "definition": "Código adicional que algunos prestadores usan para distinguir números de factura repetidos.",
+      "exclusions": "Extraerlo solo si aparece identificado de forma explícita y separado del número de factura. Un prefijo por sí solo es insuficiente.",
+      "normalization": "Conservar el valor literal y su formato.",
+      "source": "Algunos prestadores incluyen este código en la factura y en P8.",
+      "applicability": "optional",
+      "labels": [
+        "Alfa factura"
+      ]
+    },
+    {
+      "id": "F-07",
+      "group": "Adicionales",
+      "key": "nit_receptor",
+      "label": "NIT del receptor",
+      "type": "string",
+      "definition": "Identificador tributario de la entidad que recibe la factura.",
+      "exclusions": "Usar el NIT del receptor o adquirente. Excluir los del emisor y de terceros ajenos a la factura.",
+      "normalization": "Conservar el texto original. La normalización para búsquedas se define por separado.",
+      "source": "Imagen del documento. P8 puede omitir los datos del receptor.",
+      "applicability": "optional",
+      "labels": [
+        "NIT receptor",
+        "NIT del adquirente"
+      ]
+    },
+    {
+      "id": "F-08",
+      "group": "Adicionales",
+      "key": "nombre_receptor",
+      "label": "Nombre del receptor",
+      "type": "string",
+      "definition": "Nombre de la organización a la que se factura.",
+      "exclusions": "Identificar a la entidad facturada. Excluir al prestador y al paciente.",
+      "normalization": "Conservar el nombre tal como aparece impreso. La comparación de nombres requiere un criterio aparte.",
+      "source": "Imagen del documento. Se usa para buscar por entidad facturada.",
+      "applicability": "optional",
+      "labels": [
+        "Nombre del receptor",
+        "Razón social del adquirente"
+      ]
+    },
+    {
+      "id": "F-09",
+      "group": "Adicionales",
+      "key": "nombre_paciente",
+      "label": "Nombre del paciente",
+      "type": "string",
+      "definition": "Paciente asociado a los servicios facturados, cuando esté identificado.",
+      "exclusions": "Extraer el nombre del paciente identificado explícitamente. Excluir los nombres del emisor, receptor y personal asistencial.",
+      "normalization": "Conservar el nombre literal. Dejar sin resolver la asociación si figuran varios pacientes y no puede identificarse el correspondiente.",
+      "source": "Imagen del documento. Algunas facturas omiten los datos del paciente.",
+      "applicability": "optional",
+      "labels": [
+        "Paciente",
+        "Nombre del paciente"
+      ]
+    },
+    {
+      "id": "F-10",
+      "group": "Adicionales",
+      "key": "documento_paciente",
+      "label": "Documento del paciente",
+      "type": "string",
+      "definition": "Documento que identifica al paciente, cuando se muestra en la factura.",
+      "exclusions": "Exigir una relación explícita con el paciente. Excluir los identificadores del emisor y del receptor.",
+      "normalization": "Conservar el tipo de documento cuando figure, sus dígitos y los ceros iniciales.",
+      "source": "Imagen del documento. Aplicar los controles de acceso correspondientes a los datos personales.",
+      "applicability": "optional",
+      "labels": [
+        "Documento del paciente",
+        "Identificación paciente"
+      ]
+    },
+    {
+      "id": "F-11",
+      "group": "Adicionales",
+      "key": "descripcion_servicios",
+      "label": "Descripción de los servicios",
+      "type": "string",
+      "definition": "Descripción de los servicios o conceptos facturados.",
+      "exclusions": "Usar la descripción visible en la factura. Excluir el nombre del archivo y las descripciones genéricas de P8.",
+      "normalization": "Conservar el texto. La extracción por renglón requiere un diseño y pruebas propios.",
+      "source": "Imagen del documento. La agrupación por servicio requiere renglones estructurados.",
+      "applicability": "optional",
+      "labels": [
+        "Descripción de servicios"
+      ]
+    },
+    {
+      "id": "F-12",
+      "group": "Adicionales",
+      "key": "valor_total_factura",
+      "label": "Total de la factura",
+      "type": "currency",
+      "currency": "COP",
+      "definition": "Importe final por pagar cuando figura en la factura.",
+      "exclusions": "Usar el total general. Excluir subtotales, impuestos individuales, precios unitarios y saldos anteriores.",
+      "normalization": "Conservar por separado la moneda, el texto original y el importe normalizado.",
+      "source": "Imagen del documento. Comparar con el total registrado en P8 cuando esté disponible.",
+      "applicability": "optional",
+      "labels": [
+        "TOTAL:",
+        "Valor total factura"
+      ]
+    }
+  ]
+}

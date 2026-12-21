@@ -1,0 +1,240 @@
+{
+  "name": "Contracts",
+  "direct_mode": "segments",
+  "fields": [
+    {
+      "key": "meta_id",
+      "label": "Identificador del archivo",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.Id",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_titulo",
+      "label": "Título del documento",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DocumentTitle",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_linea_negocio",
+      "label": "Línea de negocio",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSLineaNegocio",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_tipo_documental",
+      "label": "Tipo documental",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSTipoDocumental",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_codigo_cia",
+      "label": "Código de compañía",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.CDCodigoCia",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_fecha_movimiento",
+      "label": "Fecha de movimiento",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.FEFechaMovimiento",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_fecha_creacion",
+      "label": "Fecha de creación",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DateCreated",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_empresa_fondo",
+      "label": "Empresa o fondo",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSEmpresaFondo",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_observaciones",
+      "label": "Observaciones",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSObservaciones",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_tipo_mime",
+      "label": "Tipo MIME",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.mime_type",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_url_archivo",
+      "label": "URL del archivo",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSUrlArchivo",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_radicado",
+      "label": "Número de radicado",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.NMNroRadicado",
+      "json_type": "number"
+    },
+    {
+      "key": "meta_recibo",
+      "label": "Número de recibo",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.NMNroRecibo",
+      "json_type": "number"
+    },
+    {
+      "key": "meta_sucursal",
+      "label": "Código de sucursal",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.CDSucursal",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_centro_costo",
+      "label": "Centro de costo",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.CDCentroCosto",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_canal_radicacion",
+      "label": "Canal de radicación",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.CDCanalRadicacion",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_cola_gestion",
+      "label": "Cola de gestión",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.DSColaGestion",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_usuario_radicacion",
+      "label": "Usuario de radicación",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.CDUsuarioRadicacion",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_fecha_corte_metadatos",
+      "label": "Fecha de corte de metadatos",
+      "type": "date",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.FEFechaCorteMetadatos",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_documento_id",
+      "label": "Identificación del documento",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.NMNroDocumentoId",
+      "json_type": "number"
+    },
+    {
+      "key": "meta_razon_social_proveedor",
+      "label": "Razón social del proveedor",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.DSRazonSocialProveedor",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_contrato",
+      "label": "Código de contrato",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.CDContrato",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_inicio_vigencia",
+      "label": "Inicio de vigencia",
+      "type": "date",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.FEInicioVigencia",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_fin_vigencia",
+      "label": "Fin de vigencia",
+      "type": "date",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.FEFinVigencia",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_estado_contrato",
+      "label": "Estado del contrato",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.DSEstadoContrato",
+      "json_type": "string"
+    },
+    {
+      "key": "meta_modalidad_pago",
+      "label": "Modalidad de pago",
+      "type": "string",
+      "applicability": "optional",
+      "field_source": "metadata",
+      "json_path": "$.DSMetadata_por_cada_tipo_documental.CDModalidadPago",
+      "json_type": "string"
+    }
+  ]
+}

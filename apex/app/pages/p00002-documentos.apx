@@ -1,0 +1,1363 @@
+page 2 (
+    name: Batch documents
+    alias: DOCUMENTOS
+    title: Batch documents
+    appearance {
+        pageTemplate: @/standard
+    }
+    security {
+        authorizationScheme: @review
+        pageAccessProtection: argumentsMustHaveChecksum
+    }
+    javaScript {
+        fileUrls: #APP_FILES#invoice-transcript.js?v=4126f6e292cc
+        executeWhenPageLoads:
+        ```javascript
+        (() => {
+          const entry = document.querySelector("#inv-batch-number");
+          const batch = entry.dataset.batch;
+          const directTest = entry.dataset.test;
+          const batchReport = document.querySelector(".inv-batch-detail");
+          const backLink = document.querySelector("#inv-executions-link").content.firstElementChild.cloneNode(true);
+          const detail = document.querySelector(".inv-fields-detail");
+          const region = batchReport || detail;
+          const header = region.querySelector(".t-Region-header");
+          const heading = header.querySelector(".t-Region-title");
+          heading.before(backLink);
+          if (detail && !directTest) {
+            backLink.setAttribute("aria-label", "Back to Documents");
+            backLink.title = "Back to Documents";
+          }
+          if (batchReport) {
+            const toolbar = document.querySelector("#inv-document-filters");
+            if (toolbar) {
+              const search = document.querySelector("#inv-document-search");
+              const status = document.querySelector("#inv-document-filter-status");
+              const searchItem = apex.item("P2_SEARCH");
+              const statusItem = apex.item("P2_STATUS");
+              batchReport.querySelector(".t-Region-headerItems--buttons").append(toolbar);
+              search.value = searchItem.getValue();
+              status.value = statusItem.getValue();
+              const applyFilters = query => {
+                if (query !== searchItem.getValue() || status.value !== statusItem.getValue()) {
+                  searchItem.setValue(query);
+                  statusItem.setValue(status.value);
+                  apex.region(batchReport.id).refresh();
+                }
+              };
+              invoiceSearch.bind(search, applyFilters, 220);
+              status.addEventListener("change", () => applyFilters(invoiceSearch.query(searchItem.getValue())));
+              toolbar.hidden = false;
+            }
+            const sizeReport = () => {
+              const report = batchReport.querySelector(".t-Report-wrap");
+              if (!report) return;
+              invoiceTableScroll(report.querySelector(".t-Report-tableWrap"));
+              report.style.setProperty("--inv-batch-available-height", `${invoiceScrollSpace(batchReport, report)}px`);
+            };
+            const prepareReport = () => {
+              const pattern = invoiceSearch.pattern(invoiceSearch.query(apex.item("P2_SEARCH").getValue()));
+              for (const cell of batchReport.querySelectorAll('td[headers="MEMBER_NAME"]')) {
+                invoiceSearch.mark(cell, pattern);
+              }
+              const links = batchReport.querySelectorAll(
+                ".t-Report-pagination td.pagination:is(:nth-child(2), :nth-child(4)) > a:not(.inv-batch-page-link)"
+              );
+              for (const link of links) {
+                const label = link.textContent.trim();
+                link.setAttribute("aria-label", label);
+                link.title = label;
+                link.classList.add("inv-batch-icon", "inv-batch-page-link");
+                link.replaceChildren(backLink.querySelector("svg").cloneNode(true));
+              }
+              sizeReport();
+            };
+            prepareReport();
+            apex.jQuery(batchReport).on("apexafterrefresh", prepareReport);
+            const observer = new ResizeObserver(sizeReport);
+            const footer = document.getElementById("t_Footer");
+            if (header) observer.observe(header);
+            if (footer) observer.observe(footer);
+            window.addEventListener("resize", sizeReport);
+            return;
+          }
+
+          const toolbar = document.querySelector("#inv-document-filters");
+          const search = document.querySelector("#inv-document-search");
+          const scroll = detail.querySelector(".inv-fields-scroll");
+          const rows = scroll.querySelector("tbody");
+          const notice = detail.querySelector("[data-field-message]");
+          toolbar.querySelector("select").remove();
+          toolbar.setAttribute("aria-label", "Search document");
+          document.title = "Extracted fields";
+          search.placeholder = "Search text and fields";
+          search.setAttribute("aria-label", search.placeholder);
+          header.querySelector(".t-Region-headerItems--buttons").append(toolbar);
+          toolbar.hidden = false;
+          search.disabled = true;
+          const documentId = entry.dataset.document;
+          const statusNames = { DISCREPANCIA: "Discrepancy", REVISAR: "Needs review", APROBADO: "Approved", LEIDO: "Read", ABSENT: "Not found" };
+          const methodNames = { native: "PDF", ocr: "OCR", genai: "VLM", json: "JSON" };
+          const review = document.getElementById("inv-field-review-template").content.firstElementChild.cloneNode(true);
+          const approval = review.querySelector("[data-approve]");
+          const correct = review.querySelector("[data-correct]");
+          const correction = review.querySelector("form");
+          const suggestion = review.querySelector("[data-suggestion]");
+          const { value, reason } = correction.elements;
+          const error = review.querySelector("[role=alert]");
+          const reviewButtons = [...review.querySelectorAll("button")];
+          const actionTemplate = detail.querySelector("#inv-review-action");
+          const share = detail.querySelector("[data-share-pdf]");
+          const sharing = detail.querySelector("#inv-share-pdf");
+          const kind = sharing.querySelector("select");
+          const recipient = sharing.querySelector("[data-recipient]");
+          let choices;
+          function chooseReader() {
+            const options = (choices || []).filter(item => item.kind === kind.value);
+            const label = kind.value === "group" ? "Group" : "User";
+            sharing.querySelector("[data-recipient-label]").textContent = label;
+            recipient.replaceChildren(new Option(!choices || options.length ? "Select " + label.toLowerCase() : "No " + label.toLowerCase() + "s available to add", ""));
+            for (const item of options) recipient.add(new Option(item.name, item.name));
+            recipient.disabled = !options.length;
+            grant.disabled = true;
+          }
+          kind.onchange = chooseReader;
+          recipient.onchange = () => { grant.disabled = !recipient.value; };
+          const grant = sharing.querySelector("[data-grant]");
+          const message = sharing.querySelector("[role=status]");
+          const readers = sharing.querySelector("tbody");
+          const characters = detail.querySelector("[data-characters]");
+          const download = detail.querySelector("[data-download-md]");
+          toolbar.prepend(characters, download, share);
+
+          async function manageReaders(action, id) {
+            if (sharing.getAttribute("aria-busy") === "true") return;
+            sharing.setAttribute("aria-busy", "true");
+            sharing.querySelectorAll("button,select").forEach(c => { c.disabled = true; });
+            message.textContent = "";
+            try {
+              const result = await apex.server.process("MANAGE_PDF_ACCESS", {
+                x01:action, x02:directTest, x03:documentId, x04:kind.value, x05:recipient.value.trim(), x06:id
+              }, {dataType:"json", timeout:20000, error() {}});
+              if (!Array.isArray(result?.readers) || !Array.isArray(result.choices)) {
+                message.textContent = result?.message || "Could not load document access.";
+                return;
+              }
+              choices = result.choices;
+              if (action === "list" && choices.length) kind.value = choices.some(r => r.kind === "user") ? "user" : "group";
+              readers.replaceChildren(...result.readers.map(reader => {
+                const row = document.createElement("tr");
+                row.insertCell().textContent = reader.name;
+                row.insertCell().textContent = reader.kind;
+                row.insertCell().textContent = "Read";
+                const remove = sharing.querySelector("template").content.firstElementChild.cloneNode(true);
+                remove.title = remove.ariaLabel = "Remove " + reader.kind + " " + reader.name;
+                remove.onclick = () => manageReaders("remove", String(reader.id));
+                row.insertCell().append(remove);
+                return row;
+              }));
+              readers.closest(".inv-scroll-frame").hidden = !result.readers.length;
+              if (action === "remove") message.textContent = "Permission removed. Other permissions still apply.";
+            } catch {
+              message.textContent = "Could not confirm access. Reopen Share to check.";
+            } finally {
+              sharing.removeAttribute("aria-busy");
+              sharing.querySelectorAll("button,select").forEach(c => { c.disabled = false; });
+              chooseReader();
+              (recipient.disabled ? kind : recipient).focus();
+            }
+          }
+          share.addEventListener("click", () => {
+            choices = null;
+            kind.value = "user";
+            chooseReader();
+            readers.closest(".inv-scroll-frame").hidden = true;
+            readers.replaceChildren();
+            sharing.showModal();
+            manageReaders("list");
+          });
+          sharing.querySelector("[data-close]").addEventListener("click", () => sharing.close());
+          sharing.addEventListener("cancel", event => { if (sharing.hasAttribute("aria-busy")) event.preventDefault(); });
+          recipient.addEventListener("keydown", event => {
+            if (event.key === "Enter") { event.preventDefault(); grant.click(); }
+          });
+          grant.addEventListener("click", () => {
+            if (recipient.value.trim()) manageReaders("add");
+            else recipient.focus();
+          });
+          let fields = [], activeField;
+          const transcript = detail.querySelector("[data-transcript]");
+          const pages = transcript.querySelector("article");
+          const partial = transcript.querySelector("[data-partial]");
+          // Both outputs come from the same blocks. Search marks never enter the download.
+          let markdown;
+          function presentBlocks(blocks) {
+            const output = ["# Extracted text"];
+            if (!partial.hidden) output.push(partial.textContent);
+            function append(parent, tag, text) {
+              const node = document.createElement(tag);
+              if (text != null) node.textContent = text;
+              parent.append(node);
+              return node;
+            }
+            function presentList(items) {
+              const levels = [];
+              for (const {depth, number, suffix, text} of items) {
+                const tag = number == null ? "ul" : "ol";
+                const parent = levels[depth-1];
+                levels.splice(depth+1);
+                let level = levels[depth];
+                if (!level || level.suffix !== suffix) {
+                  const list = append(parent ? parent.list.lastElementChild : pages, tag);
+                  if (number != null) list.start = number;
+                  if (suffix === ")") list.className = "inv-list-paren";
+                  level = levels[depth] = {list, suffix};
+                }
+                const item = append(level.list, "li");
+                if (number != null) item.value = number;
+                append(item,"span",text);
+              }
+            }
+            pages.replaceChildren();
+            for (const block of blocks) {
+              const {header:caption, lines} = InvoiceTranscript.markdown(block);
+              output.push((caption ? [caption,...lines] : lines).join("\n"));
+              if (block.columns) {
+                let container = pages;
+                if (block.columns.length > 4) {
+                  container = append(pages, "div");
+                  container.className = "inv-document-wide";
+                  container.tabIndex = 0;
+                  container.setAttribute("role", "region");
+                  container.setAttribute("aria-label", "Extracted table");
+                }
+                const table = append(container, "table");
+                if (block.fields) table.className = "inv-document-pairs";
+                const header = table.createTHead().insertRow();
+                for (const column of block.columns) append(header,"th",column).scope = "col";
+                const body = table.createTBody();
+                for (const values of block.rows) {
+                  const row = body.insertRow();
+                  for (const value of values) {
+                    if (block.fields && !row.cells.length) append(row,"th",value).scope = "row";
+                    else row.insertCell().textContent = value;
+                  }
+                }
+              } else if (block.list) {
+                presentList(block.list);
+              } else if (block.raw != null) {
+                append(pages, "p", block.raw);
+              } else {
+                append(pages, block.level ? "h"+(block.level+1) : "p", block.text);
+              }
+            }
+            markdown = output.join("\n\n") + "\n";
+          }
+          const panel = transcript.querySelector("aside");
+          const graphHost = panel.querySelector(".inv-graph-host");
+          const fallback = panel.querySelector("[data-related-list]");
+          let graph;
+          function renderRelations(related) {
+            const documents = [{name:heading.textContent, reason:"Current PDF"}];
+            for (const item of related) {
+              const link = document.createElement("a");
+              link.href = item.DOC_URL;
+              if (!item.DOC_URL || link.origin !== location.origin || link.protocol !== location.protocol) continue;
+              link.textContent = item.FILENAME;
+              documents.push({name:item.FILENAME, link, reason:item.REASON, templateOnly:item.REASON === "Same template"});
+            }
+            panel.hidden = documents.length === 1;
+            fallback.replaceChildren();
+            if (panel.hidden) {
+              graph?.setScene([]);
+              return;
+            }
+            if (window.InvoiceGraph) graph ??= InvoiceGraph.mount(graphHost, {related:true});
+            graphHost.hidden = !graph?.available;
+            if (graph?.available) {
+              graph.setScene(documents);
+            } else {
+              for (const file of documents.slice(1)) {
+                const description = document.createElement("small");
+                description.textContent = file.reason;
+                fallback.append(file.link,description);
+              }
+            }
+          }
+
+          function renderDocument(lines, related = []) {
+            const {blocks, count} = InvoiceTranscript.prepare(lines);
+            characters.textContent = count.toLocaleString("en-US") + (count === 1 ? " character" : " characters");
+            characters.hidden = download.hidden = !lines.length;
+            expandText(true);
+            renderRelations(related);
+            partial.hidden = !lines.some(line => line.FRAGMENT_TRUNCATED || line.TEXT_TRUNCATED);
+            presentBlocks(blocks);
+            pages.scrollTop = 0;
+          }
+          download.onclick = () => {
+            const file = new Blob([markdown], {type:"text/markdown;charset=utf-8"});
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(file);
+            link.download = heading.textContent.replace(/\.pdf$/i, "") + ".md";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          };
+          function expandText(open) {
+            transcript.hidden = characters.hidden || !open;
+            characters.setAttribute("aria-expanded", String(open));
+            characters.title = open ? "Collapse extracted text" : "Show extracted text";
+          }
+          characters.onclick = () => {
+            expandText(transcript.hidden);
+            sizeFields();
+          };
+          document.body.append(review);
+          if (!directTest) review.querySelector("[data-value-label]").textContent = "Approved value";
+
+          const preview = detail.querySelector("[data-cell-preview]");
+          let previewTimer;
+          function showValue(span) {
+            clearTimeout(previewTimer);
+            if (span.scrollHeight <= span.clientHeight + 1) return;
+            preview.replaceChildren(...Array.from(span.childNodes, child => child.cloneNode(true)));
+            preview.showPopover();
+            preview.scrollTop = 0;
+            const rect = span.getBoundingClientRect();
+            const top = rect.bottom + 6;
+            preview.style.left = Math.max(8, Math.min(rect.left, innerWidth - preview.offsetWidth - 8)) + "px";
+            preview.style.top = (top + preview.offsetHeight < innerHeight - 8 ? top
+              : Math.max(8, rect.top - preview.offsetHeight - 6)) + "px";
+          }
+          function hideValue() {
+            preview.hidePopover();
+          }
+          preview.onmouseenter = () => clearTimeout(previewTimer);
+          preview.onmouseleave = hideValue;
+          scroll.addEventListener("scroll", hideValue);
+          function addValue(cell, text) {
+            const span = document.createElement("span");
+            span.className = "inv-field-text";
+            span.textContent = text;
+            span.onmouseenter = span.onfocus = () => showValue(span);
+            span.onblur = hideValue;
+            span.onmouseleave = () => {
+              if (preview.scrollHeight > preview.clientHeight) previewTimer = setTimeout(hideValue, 250);
+              else hideValue();
+            };
+            span.onkeydown = event => {
+              if (!preview.matches(":popover-open") || !["PageUp","PageDown"].includes(event.key)) return;
+              event.preventDefault();
+              preview.scrollBy(0, (event.key === "PageUp" ? -1 : 1) * preview.clientHeight);
+            };
+            cell.append(span);
+          }
+
+          function sizeFields() {
+            if (scroll.hidden) return;
+            invoiceTableScroll(scroll);
+            for (const span of rows.querySelectorAll(".inv-field-text")) {
+              span.tabIndex = span.scrollHeight > span.clientHeight + 1 ? 0 : -1;
+            }
+            scroll.style.setProperty("--inv-fields-height", `${invoiceScrollSpace(detail, scroll)}px`);
+          }
+          const observer = new ResizeObserver(sizeFields);
+          observer.observe(header);
+          observer.observe(detail);
+          const footer = document.getElementById("t_Footer");
+          if (footer) observer.observe(footer);
+          window.addEventListener("resize", sizeFields);
+
+          function editValue() {
+            correction.hidden = false;
+            approval.hidden = correct.hidden = true;
+            value.focus();
+          }
+
+          function openReview(field) {
+            activeField = field;
+            review.querySelector("h2").textContent = "Review " + field.LABEL;
+            suggestion.textContent = directTest ? field.EFFECTIVE_VALUE ?? "" : "";
+            suggestion.parentElement.hidden = !suggestion.textContent;
+            value.value = field.EFFECTIVE_VALUE ?? "";
+            reason.value = "";
+            error.textContent = "";
+            correction.hidden = true;
+            approval.hidden = !directTest || field.CAN_APPROVE !== 1;
+            correct.hidden = false;
+            review.showModal();
+            if (approval.hidden) editValue();
+          }
+
+          function renderFields(announcement = "") {
+            hideValue();
+            const pattern = invoiceSearch.pattern(invoiceSearch.query(search.value));
+            for (const node of pages.querySelectorAll("h3,h4,h5,p,li > span,tbody,table:not(.inv-document-pairs) thead")) {
+              invoiceSearch.mark(node, pattern);
+            }
+            const first = pages.querySelector("mark");
+            if (first) {
+              expandText(true);
+              pages.scrollTop += first.getBoundingClientRect().top - pages.getBoundingClientRect().top - 16;
+              const wide = first.closest(".inv-document-wide");
+              if (wide) wide.scrollLeft += first.getBoundingClientRect().left - wide.getBoundingClientRect().left - 16;
+            } else if (!pattern) pages.scrollTop = 0;
+            hideValue();
+            rows.replaceChildren();
+            let shown = 0;
+            for (const field of fields) {
+              const required = field.REQUIRED_FLAG === 1;
+              const applicability = field.METHOD === "json" ? "Metadata" : required ? "Required" : "Optional";
+              const method = methodNames[field.METHOD] ?? field.METHOD;
+              const status = statusNames[field.REVIEW_STATE] ?? field.REVIEW_STATE;
+              if (pattern && ![field.LABEL, applicability, field.EFFECTIVE_VALUE, method, field.EVIDENCE, status]
+                  .some(text => String(text ?? "").search(pattern) >= 0)) continue;
+              const row = rows.insertRow();
+              row.insertCell().textContent = ++shown;
+              const label = document.createElement("th");
+              label.scope = "row";
+              addValue(label, field.LABEL);
+              row.append(label);
+              const tag = document.createElement("span");
+              tag.className = "inv-batch-state inv-field-applicability";
+              tag.dataset.required = String(required);
+              tag.textContent = applicability;
+              row.insertCell().append(tag);
+              addValue(row.insertCell(), field.EFFECTIVE_VALUE ?? "—");
+              row.insertCell().textContent = field.PAGE_NO ?? "—";
+              row.insertCell().textContent = method ?? "—";
+              addValue(row.insertCell(), field.EVIDENCE ?? "—");
+              const badge = document.createElement("span");
+              badge.className = "inv-batch-state";
+              badge.dataset.state = field.REVIEW_STATE;
+              badge.textContent = status;
+              row.insertCell().append(badge);
+              for (const cell of [label, tag, row.cells[3], row.cells[5], row.cells[6], badge]) {
+                if (pattern) invoiceSearch.mark(cell, pattern);
+              }
+              const actions = row.insertCell();
+              if (field.IS_OWNER === 0 || (directTest && field.REVIEW_STATE !== "REVISAR")) continue;
+              const action = actionTemplate.content.firstElementChild.cloneNode(true);
+              action.dataset.result = field.RESULT_ID ?? field.FIELD_KEY;
+              action.setAttribute("aria-label", "Review " + field.LABEL);
+              action.addEventListener("click", () => openReview(field));
+              actions.append(action);
+            }
+            scroll.hidden = !shown;
+            notice.textContent = announcement || (shown || first || (!pattern && !transcript.hidden) ? "" : pattern && !transcript.hidden
+              ? "No text or fields match. Clear the search to see all fields." : fields.length
+              ? "No fields match. Clear the search to see all fields." : "No extracted fields for this document.");
+            sizeFields();
+          }
+
+          async function loadFields(focusResult, announcement = "") {
+            notice.textContent = "";
+            scroll.setAttribute("aria-busy", "true");
+            try {
+              const data = await apex.server.process("LOAD_DOCUMENT_FIELDS", {x01: documentId, x02: batch, x03: directTest}, {error() {}});
+              if (data.filename) heading.textContent = data.filename;
+              renderDocument(data.fragments || [], data.related || []);
+              fields = (data.items || []).concat((data.metadata || []).map(item => ({
+                LABEL: item.LOCATION_PATH, EFFECTIVE_VALUE: item.FIELD_VALUE ?? (item.VALUE_TYPE === "null" ? "null" : ""),
+                METHOD: "json", EVIDENCE: item.VALUE_TYPE, REVIEW_STATE: "LEIDO", IS_OWNER: 0
+              })));
+              share.hidden = data.isOwner !== 1;
+              search.disabled = !fields.length && transcript.hidden;
+              renderFields(announcement);
+            } catch {
+              fields = [];
+              rows.replaceChildren();
+              scroll.hidden = share.hidden = search.disabled = true;
+              renderDocument([]);
+              notice.textContent = "The document could not be loaded. Reload the page and try again.";
+            } finally {
+              scroll.removeAttribute("aria-busy");
+            }
+            if (focusResult) {
+              const action = [...rows.querySelectorAll("[data-result]")].find(button => button.dataset.result === String(focusResult));
+              (action || (search.disabled ? backLink : search)).focus({preventScroll: true});
+            }
+          }
+
+          async function saveReview(decision) {
+            if (reviewButtons[0].disabled) return;
+            const correcting = decision === "CORRECT";
+            if (correcting && (!correction.reportValidity() || !value.value.trim() || !reason.value.trim())) {
+              error.textContent = "Enter both the corrected value and a reason.";
+              return;
+            }
+            reviewButtons.forEach(button => { button.disabled = true; });
+            value.readOnly = reason.readOnly = true;
+            error.textContent = "";
+            const field = activeField;
+            try {
+              const reply = directTest
+                ? await apex.server.process("SAVE_DIRECT_REVIEW", {x01: directTest, x02: field.FIELD_KEY, x03: decision,
+                    x04: correcting ? value.value : "", x05: correcting ? reason.value : ""}, {timeout: 20000, error() {}})
+                : await apex.server.process("APPROVE_DOCUMENT_FIELD", {x01: documentId, x02: batch, x03: field.RESULT_ID,
+                    x04: field.REVISION, x05: value.value, x06: reason.value}, {timeout: 20000, error() {}});
+              if (reply.code === "saved" || reply.code === "stale") {
+                review.close();
+                await loadFields(field.RESULT_ID ?? field.FIELD_KEY, reply.code === "saved"
+                  ? "Field approved." : "This field changed. Review its latest value.");
+              } else {
+                error.textContent = correcting ? "Enter a corrected value and a reason." : "Choose Correct to enter a value.";
+              }
+            } catch {
+              error.textContent = "The review could not be saved. Try again.";
+            } finally {
+              value.readOnly = reason.readOnly = false;
+              reviewButtons.forEach(button => { button.disabled = false; });
+            }
+          }
+
+          invoiceSearch.bind(search, () => renderFields());
+          for (const button of review.querySelectorAll("[data-dialog-close]")) {
+            button.addEventListener("click", () => review.close());
+          }
+          review.addEventListener("cancel", event => {
+            if (reviewButtons[0].disabled) event.preventDefault();
+          });
+          correct.addEventListener("click", editValue);
+          approval.addEventListener("click", () => saveReview("APPROVE"));
+          correction.addEventListener("submit", event => {
+            event.preventDefault();
+            saveReview("CORRECT");
+          });
+          loadFields();
+        })();
+        ```
+    }
+    css {
+        inline:
+        ```css
+        .inv-batch-detail,
+        .inv-fields-detail {
+          color: var(--batch-ink);
+          border: 1px solid var(--batch-border);
+          border-radius: .75rem;
+        }
+        :is(.inv-batch-detail, .inv-fields-detail) { box-shadow: none; }
+        :is(.inv-batch-detail, .inv-fields-detail) .t-Region-header {
+          background: transparent;
+          border-block-end: 1px solid var(--batch-border);
+          flex-wrap: wrap;
+        }
+        :is(.inv-batch-detail, .inv-fields-detail) .t-Region-headerItems--buttons {
+          min-inline-size: 0;
+          max-inline-size: 100%;
+          margin-inline-start: auto;
+        }
+        :is(.inv-batch-detail, .inv-fields-detail) .t-Region-title {
+          color: var(--batch-ink);
+          font-size: 1.0625rem;
+          font-weight: 650;
+        }
+        :is(.inv-batch-detail, .inv-fields-detail) .t-Region-headerItems--title {
+          display: flex;
+          align-items: center;
+          gap: .625rem;
+        }
+        .inv-fields-detail .t-Region-title { overflow-wrap: anywhere; }
+        .inv-fields-table .inv-field-text {
+          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+        }
+        .inv-fields-table .inv-field-text[tabindex="0"] { cursor: help; }
+        [data-cell-preview] {
+          position: fixed; inset: auto; margin: 0; padding: .625rem .875rem; box-sizing: border-box;
+          inline-size: max-content; max-inline-size: min(35rem, 100vw - 1rem); max-block-size: 42dvh;
+          overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .875rem; line-height: 1.45;
+          background: var(--inv-surface); color: var(--batch-ink); border: 1px solid var(--batch-border);
+          border-radius: .375rem; box-shadow: 0 3px 12px #26334a24;
+        }
+        .inv-fields-detail [data-field-message]:empty, .inv-fields-detail [data-transcript][hidden] { display: none; }
+        .inv-fields-detail [data-transcript] { margin-block-end: 1rem; }
+        #inv-document-filters [data-characters] {
+          background: transparent; padding: .25rem 0; border: 0; font: inherit; font-weight: 400;
+          color: var(--ut-component-text-muted-color, #625e5a); font-size: .875rem; cursor: pointer; white-space: nowrap;
+        }
+        #inv-document-filters [data-characters]:is(:hover,:focus-visible) { text-decoration: underline; }
+        #inv-document-filters:has([data-download-md]) { flex-wrap: wrap; justify-content: flex-end; }
+        .inv-document-context { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+        .inv-document-context > :is(article,aside) {
+          max-block-size: 45dvh; padding: 1rem; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box;
+        }
+        .inv-document-context > aside { border: 1px solid var(--inv-neutral-border); border-radius: .375rem; }
+        .inv-document-context > aside[hidden] { display: none; }
+        .inv-document-context > aside:not([hidden]) { block-size: max(20rem, 45dvh); max-block-size: none; padding: 0; background: var(--inv-surface); }
+        .inv-document-context .inv-graph-host { position: relative; block-size: 100%; }
+        .inv-document-context .inv-graph-stage, .inv-document-context .inv-graph-viewport { block-size: 100%; }
+        .inv-document-context canvas { inline-size: calc(100% - 4rem); }
+        #inv-related-title {
+          position: absolute; z-index: 1; top: .75rem; left: .75rem; pointer-events: none;
+          background: #fff; color: #26334a; border: 1px solid #d6dce6; block-size: 1.625rem;
+        }
+        .inv-document-context [data-graph-help] { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+        .inv-document-context .inv-graph-node-label { max-inline-size: min(23rem, calc(100% - 5rem)); }
+        .inv-document-context .inv-graph-node-label.is-pinned { pointer-events: auto; }
+        .inv-document-context .inv-graph-node-label.is-detached::after { display: none; }
+        .inv-document-context [data-related-list]:not(:empty) { padding: 1rem; }
+        .inv-document-context > aside a { text-decoration: underline; text-underline-offset: .15em; }
+        .inv-document-context small {
+          display: block; margin-block-start: .25rem; color: var(--ut-component-text-muted-color, #625e5a);
+          font-size: .8125rem; font-weight: 400;
+        }
+        @media (min-width: 52rem) {
+          .inv-document-context:has(> aside:not([hidden])) { grid-template-columns: minmax(0,3fr) minmax(16rem,2fr); }
+        }
+        .inv-fields-detail [data-transcript] h3 { font-size: 1rem; font-weight: 600; margin: 0 0 .5rem; }
+        .inv-fields-detail [data-transcript] p { white-space: pre-wrap; line-height: 1.55; }
+        .inv-document-context article { background: var(--inv-surface); color: var(--inv-ink); line-height: 1.55; }
+        .inv-document-context article :is(h3,h4) { font-weight: 600; line-height: 1.35; text-wrap: balance; }
+        .inv-document-context article h3 { margin: 0 0 .375rem; font-size: 1.25rem; }
+        .inv-document-context article h4 { margin: 1.5rem 0 .625rem; font-size: 1rem; }
+        .inv-document-context article p { margin: 0 0 .75rem; }
+        .inv-document-context article :is(ul,ol) { margin: 0 0 .75rem; padding-inline-start: 2.25em; list-style-position: outside; }
+        .inv-document-context article li { margin-block: .25rem; overflow-wrap: anywhere; }
+        .inv-document-context article li :is(ul,ol) { margin: 0; }
+        .inv-document-context article .inv-list-paren > li::marker { content: counter(list-item) ") "; }
+        .inv-document-context article table { width: 100%; border-collapse: collapse; margin: .625rem 0 1rem; font-size: .9375rem; }
+        .inv-document-context article :is(th,td) { padding: .4375rem .625rem; text-align: start; vertical-align: top; border-block-end: 1px solid var(--inv-neutral-border); }
+        .inv-document-context article thead { background: var(--inv-neutral-wash); color: var(--inv-secondary); font-size: .8125rem; }
+        .inv-document-context article tbody th { width: 38%; font-size: .8125rem; font-weight: 500; color: var(--inv-secondary); }
+        .inv-document-context article .inv-document-pairs { table-layout: fixed; }
+        .inv-document-context article .inv-document-wide { overflow-x: auto; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+        .inv-document-pairs thead th:first-child { width: 38%; }
+        .inv-fields-detail [data-transcript] p:last-child { margin: 0; }
+        #inv-share-pdf { inline-size: min(36rem, calc(100vw - 2rem)); }
+        #inv-share-pdf .inv-reader-fields { display: grid; gap: .75rem; grid-template-columns: 8rem minmax(0,1fr) auto; }
+        #inv-share-pdf .inv-inset-label { min-block-size: 3rem; box-sizing: border-box; }
+        #inv-share-pdf [data-grant] {
+          display: inline-grid; place-items: center; box-sizing: border-box; padding: 0;
+          align-self: stretch; justify-self: start; aspect-ratio: 1; inline-size: auto; block-size: auto;
+          min-inline-size: 3rem; border-radius: var(--inv-radius);
+        }
+        #inv-share-pdf .inv-scroll-frame { margin-block-start: 1rem; max-block-size: 34dvh; }
+        #inv-share-pdf table { inline-size: 100%; border-spacing: 0; background: var(--inv-surface); }
+        #inv-share-pdf :is(th,td) { text-align: start; padding: .5rem .75rem; border-block-end: 1px solid var(--inv-neutral-border); }
+        #inv-share-pdf th { position: sticky; top: 0; background: var(--inv-neutral-wash); }
+        #inv-share-pdf :is(th,td):not(:first-child) { inline-size: 1%; white-space: nowrap; }
+        #inv-share-pdf :is(th,td):last-child { text-align: center; }
+        #inv-share-pdf tr:last-child td { border: 0; }
+        @media (max-width: 34rem) {
+          #inv-share-pdf .inv-reader-fields { grid-template-columns: minmax(0,1fr) auto; }
+          #inv-share-pdf label:first-child { grid-column: 1 / -1; }
+          #inv-share-pdf :is(th,td) { padding-inline: .375rem; }
+        }
+        #inv-document-filters .inv-batch-icon { block-size: 2rem; inline-size: 2rem; }
+        #inv-document-filters input, #inv-document-filters input::placeholder { font-weight: 400; }
+        #inv-document-filters [hidden] { display: none; }
+        .inv-fields-detail [data-field-message] { margin: .5rem 0; }
+        .inv-fields-detail .inv-field-applicability {
+          background: #eef1ef;
+          color: #455750;
+          font-weight: 650;
+        }
+        .inv-fields-detail .inv-field-applicability[data-required="true"] {
+          background: #f8efdb;
+          color: #684600;
+        }
+        #inv-field-review [data-suggestion] { overflow-wrap: anywhere; }
+        #inv-field-review [data-review-options] { margin-block-start: .75rem; }
+        #inv-field-review [hidden] { display: none; }
+        .inv-batch-detail .t-Report-wrap {
+          display: flex;
+          flex-direction: column;
+          float: none;
+          inline-size: 100%;
+          max-inline-size: 100%;
+          max-block-size: max(10rem, var(--inv-batch-available-height, calc(100dvh - 12rem)));
+        }
+        .inv-batch-detail .t-Report-wrap > :not(.t-Report-tableWrap) { flex: none; }
+        .inv-batch-detail .t-Report-tableWrap {
+          max-inline-size: 100%;
+          min-block-size: 0;
+        }
+        .inv-batch-detail .t-Report-report {
+          inline-size: 100%;
+          min-inline-size: 44rem;
+          border-collapse: separate;
+          border-spacing: 0;
+          background: var(--ut-region-background-color, #fff);
+        }
+        .inv-batch-detail .t-Report-report :is(th, td) {
+          padding: .75rem .875rem;
+          border: 0;
+          border-block-end: 1px solid var(--batch-border);
+          color: var(--batch-ink);
+          font-size: .875rem;
+          line-height: 1.35;
+          vertical-align: middle;
+        }
+        .inv-batch-detail .t-Report-report td:is([headers="PROCESSED_AT"], [headers="PROCESSING_TIME"]) {
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+        }
+        .inv-batch-detail .t-Report-report th {
+          position: sticky;
+          inset-block-start: 0;
+          z-index: 1;
+          background: var(--batch-wash);
+          color: var(--batch-muted);
+          font-size: .8125rem;
+          font-weight: 650;
+        }
+        .inv-batch-detail .t-Report-report th a { color: inherit; }
+        .inv-batch-detail .t-Report-report tr:focus-within td,
+        .inv-batch-detail .t-Report-report tr:hover td { background: var(--batch-wash); }
+        .inv-batch-detail .t-Report-report td[headers="ROW_NO"] { color: var(--batch-muted); }
+        .inv-batch-detail .t-Report-report td[headers="MEMBER_NAME"] { inline-size: 30%; overflow-wrap: anywhere; }
+        .inv-batch-detail .t-Report-report td[headers="TEMPLATE_NAME"] { overflow-wrap: anywhere; }
+        .inv-batch-detail .t-Report-report td[headers="VIEW_URL"] { inline-size: 1%; }
+        .inv-batch-detail .t-Report-pagination {
+          inline-size: 100%;
+          color: var(--batch-muted);
+          font-variant-numeric: tabular-nums;
+        }
+        .inv-batch-detail .t-Report-pagination table { inline-size: 100%; }
+        .inv-batch-detail .t-Report-pagination table tr {
+          display: grid;
+          grid-template-columns: 1fr 1fr auto 1fr 1fr;
+          align-items: center;
+        }
+        .inv-batch-detail .t-Report-pagination table td { grid-row: 1; }
+        .inv-batch-detail .t-Report-pagination table td:nth-child(1) { grid-column: 1; justify-self: end; }
+        .inv-batch-detail .t-Report-pagination table td:nth-child(2) { grid-column: 2; justify-self: end; }
+        .inv-batch-detail .t-Report-pagination table td:nth-child(3) { grid-column: 3; text-align: center; }
+        .inv-batch-detail .t-Report-pagination table td:nth-child(4) { grid-column: 4; justify-self: start; }
+        .inv-batch-detail .t-Report-pagination table td:nth-child(5) { grid-column: 5; justify-self: start; }
+        .inv-batch-detail .t-Report-pagination .inv-batch-page-link { margin-inline: .375rem; padding: 0; }
+        .inv-batch-detail .t-Report-pagination td:nth-child(4) .inv-batch-page-link > svg { transform: rotate(180deg); }
+        .inv-document-status {
+          display: inline-block;
+          padding: .2rem .5rem;
+          border-radius: .375rem;
+          background: #eef1ef;
+          color: #455750;
+          font-size: .8125rem;
+          font-weight: 650;
+          white-space: nowrap;
+        }
+        .inv-document-status[data-state="DONE"] { background: #e5f1e8; color: #104730; }
+        .inv-document-status[data-state="RUNNING"] { background: #e8f2f8; color: #14577d; }
+        .inv-document-status[data-state="REVIEW"] { background: #f8efdb; color: #684600; }
+        .inv-document-status[data-state="ERROR"] { background: #faeae6; color: #8c302a; }
+        ```
+    }
+    pageItem P2_BATCH (
+        type: hidden
+        layout {
+            sequence: 10
+            region: @dialogs
+            slot: regionBody
+        }
+        security {
+            sessionStateProtection: checksumRequiredSessionLevel
+        }
+    )
+    pageItem P2_TEST (
+        type: hidden
+        layout {
+            sequence: 20
+            region: @dialogs
+            slot: regionBody
+        }
+        sessionState {
+            storage: request
+        }
+        security {
+            sessionStateProtection: checksumRequiredSessionLevel
+        }
+    )
+    pageItem P2_DOCUMENT (
+        type: hidden
+        layout {
+            sequence: 25
+            region: @dialogs
+            slot: regionBody
+        }
+        sessionState {
+            storage: request
+        }
+        security {
+            sessionStateProtection: checksumRequiredSessionLevel
+        }
+    )
+    pageItem P2_BACK_URL (
+        type: hidden
+        layout {
+            sequence: 26
+            region: @dialogs
+            slot: regionBody
+        }
+        sessionState {
+            storage: request
+        }
+        security {
+            sessionStateProtection: checksumRequiredSessionLevel
+        }
+    )
+    pageItem P2_SEARCH (
+        type: hidden
+        layout {
+            sequence: 30
+            region: @dialogs
+            slot: regionBody
+        }
+        settings {
+            valueProtected: false
+        }
+        sessionState {
+            storage: request
+        }
+    )
+    pageItem P2_STATUS (
+        type: hidden
+        layout {
+            sequence: 40
+            region: @dialogs
+            slot: regionBody
+        }
+        settings {
+            valueProtected: false
+        }
+        sessionState {
+            storage: request
+        }
+    )
+    region documentos (
+        name: "Batch &P2_BATCH. · Documents"
+        type: classicReport
+        source {
+            location: localDatabase
+            type: sqlQuery
+            pageItemsToSubmit: "P2_SEARCH,P2_STATUS"
+            sqlQuery:
+            ```sql
+            with document_times as (
+                select d.*, case when finished_at >= created_at then finished_at - created_at end elapsed
+                  from inv_data.inv_v_documents d
+                 where batch_id=:P2_BATCH
+                   and (:P2_STATUS is null or state=:P2_STATUS)
+                   and (trim(:P2_SEARCH) is null
+                     or instr(lower(member_name), lower(substr(trim(:P2_SEARCH), 1, 128))) > 0)
+            )
+            select row_number() over(order by document_id) row_no, member_name, template_name,
+                   to_char(detected_fields) || ' / ' || to_char(expected_fields) field_count,
+                   apex_page.get_url(p_page=>2, p_clear_cache=>'2', p_items=>'P2_BATCH,P2_DOCUMENT',
+                     p_values=>to_char(batch_id)||','||to_char(document_id)) view_url,
+                   finished_at processed_at,
+                   case when elapsed is not null then
+                       to_char(extract(day from elapsed) * 24 + extract(hour from elapsed), 'FM9999999999999900')
+                         || ':' || to_char(extract(minute from elapsed), 'FM00')
+                         || ':' || to_char(floor(extract(second from elapsed)), 'FM00')
+                   end processing_time,
+                   case state when 'DONE' then 'Complete'
+                              when 'RUNNING' then 'Processing'
+                              when 'REVIEW' then 'Needs review'
+                              when 'ERROR' then 'Error'
+                              else initcap(state) end status_label,
+                   state state_code
+              from document_times
+            order by document_id
+            ```
+        }
+        layout {
+            sequence: 20
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            cssClasses: inv-batch-detail
+        }
+        reportLayout {
+            numberOfRows: 20
+        }
+        componentAppearance {
+            template: @/standard
+        }
+        pagination {
+            type: nextAndPreviousLinks
+        }
+        messages {
+            whenNoDataFound: No documents match. Clear the filters to see all documents in this batch.
+        }
+        serverSideCondition {
+            type: expression
+            plsqlExpression: ":P2_TEST is null and :P2_DOCUMENT is null"
+        }
+        column ROW_NO (
+            reportColumnQueryId: 1
+            derivedColumn: N
+            heading {
+                heading: "#"
+                alignment: center
+            }
+            layout {
+                sequence: 10
+                columnAlignment: center
+            }
+        )
+        column MEMBER_NAME (
+            reportColumnQueryId: 2
+            derivedColumn: N
+            heading {
+                heading: PDF
+            }
+            layout {
+                sequence: 20
+            }
+        )
+        column TEMPLATE_NAME (
+            reportColumnQueryId: 3
+            derivedColumn: N
+            heading {
+                heading: Template
+            }
+            layout {
+                sequence: 30
+            }
+        )
+        column FIELD_COUNT (
+            reportColumnQueryId: 4
+            derivedColumn: N
+            heading {
+                heading: Fields
+                alignment: center
+            }
+            layout {
+                sequence: 40
+                columnAlignment: center
+            }
+        )
+        column VIEW_URL (
+            reportColumnQueryId: 5
+            derivedColumn: N
+            type: plainText
+            heading {
+                heading: Actions
+                alignment: center
+            }
+            layout {
+                sequence: 60
+                columnAlignment: center
+            }
+            sorting {
+                sortable: false
+            }
+            columnFormatting {
+                htmlExpression:
+                ```html
+                <a class="inv-batch-icon" href="#VIEW_URL!ATTR#" aria-label="View fields for #MEMBER_NAME!ATTR#" title="View fields"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg></a>
+                ```
+            }
+        )
+        column PROCESSED_AT (
+            reportColumnQueryId: 6
+            derivedColumn: N
+            type: plainText
+            heading {
+                heading: Processed at
+                alignment: center
+            }
+            appearance {
+                formatMask: "YYYY-MM-DD HH24:MI:SS"
+            }
+            layout {
+                sequence: 45
+                columnAlignment: center
+            }
+            columnFormatting {
+                htmlExpression:
+                ```html
+                {if PROCESSED_AT/}#PROCESSED_AT!HTML#{else/}—{endif/}
+                ```
+            }
+        )
+        column PROCESSING_TIME (
+            reportColumnQueryId: 7
+            derivedColumn: N
+            type: plainText
+            heading {
+                heading: Processing time
+                alignment: center
+            }
+            layout {
+                sequence: 55
+                columnAlignment: center
+            }
+            columnFormatting {
+                htmlExpression:
+                ```html
+                {if PROCESSING_TIME/}#PROCESSING_TIME!HTML#{else/}—{endif/}
+                ```
+            }
+        )
+        column STATUS_LABEL (
+            reportColumnQueryId: 8
+            derivedColumn: N
+            type: plainText
+            heading {
+                heading: Status
+                alignment: center
+            }
+            layout {
+                sequence: 58
+                columnAlignment: center
+            }
+            columnFormatting {
+                htmlExpression:
+                ```html
+                <span class="inv-document-status" data-state="#STATE_CODE!ATTR#">#STATUS_LABEL!HTML#</span>
+                ```
+            }
+        )
+        column STATE_CODE (
+            reportColumnQueryId: 9
+            derivedColumn: N
+            type: hidden
+            layout {
+                sequence: 70
+            }
+        )
+    )
+    region fields (
+        name: Extracted fields
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <button type="button" data-characters aria-controls="inv-transcript" aria-expanded="true" hidden></button>
+            <button type="button" class="inv-batch-icon" data-download-md aria-label="Download Markdown" title="Download .md" hidden><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg></button>
+            <section id="inv-transcript" aria-label="Extracted text and related documents" data-transcript hidden>
+              <p data-partial hidden>Partial text. Some content was not stored during extraction.</p>
+              <div class="inv-document-context">
+                <article class="inv-query-markdown inv-scroll-frame" tabindex="0" aria-label="Extracted text"></article>
+                <aside class="inv-scroll-frame" aria-label="Related documents" hidden>
+                  <div class="inv-graph-host">
+                    <span id="inv-related-title" class="inv-template-badge">Knowledge Graph</span>
+                  </div>
+                  <div data-related-list></div>
+                </aside>
+              </div>
+            </section>
+            <p data-field-message role="status"></p>
+            <div data-cell-preview popover="auto" aria-hidden="true"></div>
+            <button class="inv-batch-icon" type="button" data-share-pdf aria-label="Share this PDF" title="Share this PDF" aria-haspopup="dialog" hidden><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" preserveAspectRatio="xMidYMid meet"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /><line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></svg></button>
+            <dialog id="inv-share-pdf" class="inv-batch-dialog inv-form-dialog" data-review aria-labelledby="inv-share-title">
+              <div class="inv-batch-dialog-body">
+                <h2 id="inv-share-title">Share this PDF</h2>
+                <p>Readers can view the PDF and its fields. Only you can edit or share it.</p>
+                <div class="inv-reader-fields">
+                  <label class="inv-inset-label"><span>Share with</span><select class="selectlist apex-item-select"><option value="user">User</option><option value="group">Group</option></select></label>
+                  <label class="inv-inset-label"><span data-recipient-label>User</span><select data-recipient class="selectlist apex-item-select"></select></label>
+                  <button type="button" class="t-Button t-Button--hot t-Button--icon t-Button--noLabel" data-grant disabled title="Add reader" aria-label="Add reader">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5v14"/></svg>
+                  </button>
+                </div>
+                <p role="status"></p>
+                <div class="inv-scroll-frame" role="region" aria-label="PDF permissions" tabindex="0" hidden>
+                  <table><thead><tr><th scope="col">Reader</th><th scope="col">Type</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody aria-live="polite"></tbody></table>
+                </div>
+                <template><button type="button" class="inv-batch-icon"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></template>
+                <div class="inv-review-actions">
+                  <button type="button" class="t-Button" data-close>Close</button>
+                </div>
+              </div>
+            </dialog>
+            <div class="inv-fields-scroll inv-scroll-frame" tabindex="0" role="region" aria-label="Extracted fields" hidden>
+              <table class="inv-fields-table">
+                <thead><tr><th scope="col">#</th><th scope="col">Field</th><th scope="col">Applicability</th><th scope="col">Current value</th><th scope="col">Page</th><th scope="col">Method</th><th scope="col">Evidence</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <template id="inv-review-action"><button class="inv-batch-icon" type="button" aria-haspopup="dialog" title="Review"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L9.37 16.633a2 2 0 0 1-.845.505l-3.01.88a.5.5 0 0 1-.62-.62l.88-3.01a2 2 0 0 1 .506-.844z"/><path d="m15 5 3 3"/></svg></button></template>
+            <template id="inv-field-review-template">
+            <dialog id="inv-field-review" class="inv-batch-dialog" data-review aria-labelledby="inv-field-review-heading">
+              <header class="inv-batch-dialog-header">
+                <h2 id="inv-field-review-heading">Review field</h2>
+                <button class="inv-batch-icon" type="button" data-dialog-close autofocus aria-label="Close review"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+              </header>
+              <div class="inv-batch-dialog-body">
+                <p><strong>Extracted value</strong><br><span data-suggestion></span></p>
+                <form class="inv-review-form" hidden>
+                  <label><span data-value-label>Corrected value</span><input name="value" type="text" maxlength="2000" required></label>
+                  <label>Reason<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+                  <div class="inv-review-actions">
+                    <button type="button" class="t-Button" data-dialog-close>Cancel</button>
+                    <button type="submit" class="t-Button t-Button--hot">Save correction</button>
+                  </div>
+                </form>
+                <p role="alert"></p>
+                <div class="inv-review-actions" data-review-options>
+                  <button type="button" class="t-Button" data-correct>Correct</button>
+                  <button type="button" class="t-Button t-Button--hot" data-approve>Approve suggestion</button>
+                </div>
+              </div>
+            </dialog>
+            </template>
+            ```
+        }
+        layout {
+            sequence: 21
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            cssClasses: inv-fields-detail
+        }
+        serverSideCondition {
+            type: expression
+            plsqlExpression: ":P2_TEST is not null or :P2_DOCUMENT is not null"
+        }
+    )
+    region dialogs (
+        name: Document field dialogs
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <span id="inv-batch-number" data-batch="&P2_BATCH!ATTR." data-test="&P2_TEST!ATTR." data-document="&P2_DOCUMENT!ATTR." hidden></span>
+            <div id="inv-document-filters" class="inv-execution-filters" role="search" aria-label="Filter documents" hidden>
+              <select id="inv-document-filter-status" aria-label="Document status">
+                <option value="">All statuses</option>
+                <option value="DONE">Complete</option>
+                <option value="RUNNING">Processing</option>
+                <option value="REVIEW">Needs review</option>
+                <option value="ERROR">Error</option>
+                <option value="PENDING">Pending</option>
+              </select>
+              <div class="inv-execution-filter-action">
+                <input id="inv-document-search" type="search" aria-label="Search documents" placeholder="Search documents" maxlength="128">
+                <button id="inv-document-clear" class="inv-execution-clear" type="button" aria-label="Clear search" title="Clear search" hidden><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                <span class="inv-search-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></span>
+              </div>
+            </div>
+            <template id="inv-executions-link"><a class="inv-batch-icon" href="&P2_BACK_URL!ATTR." aria-label="Back to Monitoring" title="Back to Monitoring"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a></template>
+            ```
+        }
+        layout {
+            sequence: 30
+            slot: body
+        }
+        appearance {
+            template: @/blank-with-attributes
+        }
+    )
+    process prepare_back_link (
+        name: Prepare return link
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            begin
+              if :P2_TEST is null and :P2_DOCUMENT is not null and regexp_like(:P2_BATCH,'^[0-9]{1,38}$') then
+                :P2_BACK_URL := apex_page.get_url(p_page=>2, p_clear_cache=>'2', p_items=>'P2_BATCH', p_values=>:P2_BATCH);
+              else
+                :P2_BACK_URL := apex_page.get_url(p_page=>1);
+              end if;
+            end;
+            ```
+        }
+        execution {
+            sequence: 10
+            point: beforeHeader
+        }
+    )
+    process manage_pdf_access (
+        name: MANAGE_PDF_ACCESS
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              readers_ clob;
+              choices_ clob;
+              response_ clob;
+            begin
+              readers_ := inv_data.inv_access.pdf_sharing(apex_application.g_x02,to_number(apex_application.g_x03),
+                apex_application.g_x01,apex_application.g_x04,apex_application.g_x05,to_number(apex_application.g_x06));
+              choices_ := inv_data.inv_access.pdf_sharing(apex_application.g_x02,to_number(apex_application.g_x03),'choices');
+              select json_object('readers' value readers_ format json,'choices' value choices_ format json returning clob)
+                into response_ from dual;
+              commit;
+              apex_util.prn(response_,p_escape=>false);
+            exception when others then
+              rollback;
+              apex_json.open_object;
+              apex_json.write('message',case when sqlcode=-20061 then 'This reader already has access.'
+                else 'Check the reader name and your permission to share this document.' end);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 40
+            point: ajaxCallback
+        }
+    )
+    process load_fields (
+        name: LOAD_DOCUMENT_FIELDS
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              rows_ sys_refcursor;
+              filename_ varchar2(1020);
+              owner_ number;
+              test_id_ varchar2(32767) := apex_application.g_x03;
+            begin
+              if test_id_ is not null then
+                select max(filename),max(is_owner) into filename_,owner_ from inv_data.inv_v_tests
+                 where test_id=test_id_ and state='DONE' and history_hidden_at is null;
+                open rows_ for
+                  select field_key, label, effective_value, page_no, method, evidence, review_state, can_approve, required_flag, is_owner
+                    from inv_data.inv_v_test_fields
+                   where test_id=test_id_ and filename_ is not null
+                   order by field_key;
+              else
+                select max(member_name),max(is_owner) into filename_,owner_ from inv_data.inv_v_documents
+                 where document_id=to_number(apex_application.g_x01 default null on conversion error)
+                   and batch_id=to_number(apex_application.g_x02 default null on conversion error);
+                open rows_ for
+                  select result_id, label, effective_value, page_no, method, evidence, review_state, nvl(review_id,0) revision, required_flag, is_owner
+                    from inv_data.inv_v_results
+                   where document_id=to_number(apex_application.g_x01 default null on conversion error)
+                     and batch_id=to_number(apex_application.g_x02 default null on conversion error)
+                   order by case review_state when 'DISCREPANCIA' then 0 when 'REVISAR' then 1 else 2 end, field_key;
+              end if;
+              apex_json.open_object;
+              apex_json.write('filename', filename_);
+              apex_json.write('isOwner',owner_);
+              apex_json.write('items', rows_);
+              if test_id_ is not null and filename_ is not null then
+                open rows_ for
+                  select location_path, value_type, field_value
+                    from inv_data.inv_ai_metadata
+                   where test_id=test_id_
+                   order by ordinal;
+                apex_json.write('metadata', rows_);
+                open rows_ for
+                  select p.page_no, p.fragment_truncated, f.text_value, f.text_truncated, f.evidence_box
+                    from inv_data.inv_v_test_pages p
+                    join inv_data.inv_v_tests t on t.test_id=p.test_id
+                    left join inv_data.inv_v_test_fragments f on f.test_id=p.test_id and f.page_no=p.page_no
+                   where p.test_id=test_id_ and t.history_hidden_at is null and t.state='DONE'
+                   order by p.page_no, f.fragment_no;
+                apex_json.write('fragments', rows_);
+                open rows_ for
+                  with anchors as (
+                    select field_path, field_value,
+                           case substr(field_path,length('$.DSMetadata_por_cada_tipo_documental.')+1)
+                             when 'NMSiniestro' then 'claim'
+                             when 'CDExpediente' then 'case file'
+                             when 'CDPoliza' then 'policy'
+                             when 'CDContrato' then 'contract'
+                             when 'CDAutorizacion' then 'authorization'
+                             when 'CDReporteAccidente' then 'accident report'
+                             when 'NMNroRadicado' then 'filing reference'
+                             when 'NMNitEmpleador' then 'employer ID'
+                           end reason
+                      from inv_data.inv_ai_metadata
+                     where test_id=test_id_ and instr(field_path,'$.DSMetadata_por_cada_tipo_documental.')=1
+                       and value_type in ('number','string')
+                       and upper(trim(field_value)) not in ('0','-','N/A','NA','NULL','NONE','SIN DATO')
+                  ), matches_by_file as (
+                    select m.test_id, count(distinct a.reason) strength,
+                           listagg(distinct a.reason, ', ') within group (order by a.reason) reasons
+                      from anchors a join inv_data.inv_ai_metadata m
+                        on m.field_path=a.field_path and m.field_value=a.field_value
+                     where a.reason is not null and m.test_id<>test_id_
+                     group by m.test_id
+                  ), neighbors as (
+                    select d.test_id, d.filename,
+                           case when m.test_id is null then 'Same template' else 'Shared '||m.reasons end reason
+                      from inv_data.inv_v_tests t join inv_data.inv_v_tests d on d.test_id<>t.test_id
+                      left join matches_by_file m on m.test_id=d.test_id
+                     where t.test_id=test_id_ and t.history_hidden_at is null and t.state='DONE'
+                       and d.history_hidden_at is null and d.state='DONE'
+                       and (m.test_id is not null or d.version_id=t.version_id)
+                     order by m.strength desc nulls last,d.created_at desc,d.test_id
+                     fetch first 8 rows only
+                  )
+                  select filename, reason, apex_page.get_url(p_page=>2,p_clear_cache=>'2',
+                           p_items=>'P2_TEST',p_values=>test_id) doc_url
+                    from neighbors;
+                apex_json.write('related', rows_);
+              end if;
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 10
+            point: ajaxCallback
+        }
+    )
+    process approve_field (
+        name: APPROVE_DOCUMENT_FIELD
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare result_ number; code_ varchar2(10);
+            begin
+              begin
+                select result_id into result_ from inv_data.inv_v_results
+                 where document_id=to_number(apex_application.g_x01 default null on conversion error)
+                   and batch_id=to_number(apex_application.g_x02 default null on conversion error)
+                   and result_id=to_number(apex_application.g_x03 default null on conversion error);
+                inv_data.inv_ui.approve(result_, to_number(apex_application.g_x04 default null on conversion error),
+                  apex_application.g_x05, apex_application.g_x06);
+                commit;
+                code_ := 'saved';
+              exception
+                when no_data_found then code_ := 'stale';
+                when others then
+                  if sqlcode=-20006 then code_ := 'invalid';
+                  elsif sqlcode=-20007 then code_ := 'stale';
+                  else raise;
+                  end if;
+              end;
+              apex_json.open_object; apex_json.write('code', code_); apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 20
+            point: ajaxCallback
+        }
+    )
+    process save_direct_review (
+        name: SAVE_DIRECT_REVIEW
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare code_ varchar2(10);
+            begin
+              begin
+                inv_data.inv_ui.review_direct(apex_application.g_x01,apex_application.g_x02,apex_application.g_x03,
+                  apex_application.g_x04,apex_application.g_x05);
+                commit;
+                code_ := 'saved';
+              exception when others then
+                if sqlcode=-20006 then code_ := 'invalid';
+                elsif sqlcode=-20007 then code_ := 'stale';
+                else raise;
+                end if;
+                rollback;
+              end;
+              apex_json.open_object;
+              apex_json.write('code',code_);
+              apex_json.close_object;
+            end;
+            ```
+        }
+        execution {
+            sequence: 30
+            point: ajaxCallback
+        }
+    )
+)

@@ -1,0 +1,74 @@
+app INVOICE-EXTRACTOR (
+    name: AI Document Analyzer
+    logo {
+        type: text
+        text: AI Document Analyzer
+    }
+    navigation {
+        homeUrl: {
+            page: 1
+        }
+        loginUrl: {
+            page: LOGIN
+        }
+    }
+    navigationMenu {
+        listTemplate: @/side-navigation-menu
+        templateOptions: [
+            #DEFAULT#
+            t-TreeNav--styleA
+            js-navCollapsed--hidden
+        ]
+        list: @navigation-menu
+    }
+    navigationBar {
+        list: @navigation-bar
+        listTemplate: @/navigation-bar
+        templateOptions: #DEFAULT#
+    }
+    css {
+        fileUrls: #APP_FILES#invoice.css?v=737c510f2742
+    }
+    javaScript {
+        fileUrls: [
+            #APP_FILES#invoice-graph.js?v=2ac9a9a5ac29
+            #APP_FILES#invoice-assistant.js?v=e04fa9e5a4bb
+        ]
+    }
+    userInterface {
+        currentTheme: @universal-theme
+        globalPage: 0
+        addBuiltWithApexToFooter: false
+    }
+    appFormatMasks {
+        date: DD Mon YYYY
+        timestamp: DD Mon YYYY HH24:MI
+        timestampTimeZone: DD Mon YYYY HH24:MI TZH:TZM
+    }
+    globalization {
+        primaryLanguage: en
+        languageDerivedFrom: appPrimaryLanguage
+    }
+    authentication {
+        scheme: @oracle-apex-accounts
+    }
+    security {
+        runtimeApiUsage: modifyWorkspaceRepository
+    }
+    sessionManagement {
+        sessionTimeoutUrl: f?p=&APP_ID.:LOGIN:0
+        sessionIdleTimeoutUrl: f?p=&APP_ID.:LOGIN:0
+    }
+    sessionStateProtection {
+    }
+    runtime {
+        allowFeedback: false
+    }
+
+    substitution APP_NAME (
+        value {
+            staticValue: AI Document Analyzer
+        }
+    )
+
+)

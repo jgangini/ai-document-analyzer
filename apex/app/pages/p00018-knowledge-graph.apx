@@ -1,0 +1,108 @@
+page 18 (
+    name: Knowledge Graph
+    alias: KNOWLEDGE-GRAPH
+    title: Knowledge Graph
+    appearance {
+        pageTemplate: @/standard
+    }
+    security {
+        authorizationScheme: @review
+        pageAccessProtection: argumentsMustHaveChecksum
+    }
+    javaScript {
+        executeWhenPageLoads:
+        ```javascript
+        (() => {
+          const root = document.querySelector(".inv-graph-page");
+          const host = root.querySelector(".inv-graph-host");
+          const status = root.querySelector("[data-graph-document-status]");
+          const region = root.closest(".t-Region") || root;
+          let files = [];
+
+          const fit = () => {
+            const height = window.invoiceScrollSpace(region, root);
+            if (height > 0) root.style.setProperty("--inv-graph-page-height", height + "px");
+          };
+          const resize = new ResizeObserver(fit);
+          for (const element of [region, document.getElementById("t_Header"), document.getElementById("t_Footer")]) {
+            if (element) resize.observe(element);
+          }
+          window.addEventListener("resize", fit);
+          fit();
+
+          function announce(text, visible = false) {
+            status.classList.toggle("u-VisuallyHidden", !visible);
+            status.textContent = text;
+          }
+
+          function explore(id) {
+            const doc = files.find(file => file.id === id);
+            if (!doc) return;
+            const count = doc.pages?.length || 0;
+            announce(doc.name + " · " + doc.template + " · " + count + (count === 1 ? " page" : " pages"));
+          }
+
+          const graph = InvoiceGraph.mount(host, {onSelect: explore});
+          if (!graph.available) {
+            announce("The 3D graph is unavailable in this browser.", true);
+            return;
+          }
+          apex.server.process("AI_ACTION", {x01:"list"}, {
+            loadingIndicator: root,
+            loadingIndicatorPosition: "centered",
+            timeout: 90000,
+            error() {}
+          }).then(data => {
+            files = data;
+            if (!files.length) {
+              announce("No PDFs are visible.", true);
+              return;
+            }
+            graph.setScene(files);
+            announce(files.length + (files.length === 1 ? " document" : " documents"));
+          }).catch(() => {
+            announce("Documents are unavailable. Refresh to try again.", true);
+          });
+        })();
+        ```
+    }
+    region knowledge_graph (
+        name: Knowledge Graph
+        type: staticContent
+        source {
+            htmlCode:
+            ```html
+            <div class="inv-graph-page">
+              <div class="inv-graph-host"></div>
+              <p class="inv-graph-message u-VisuallyHidden" role="status" data-graph-document-status>Loading documents…</p>
+            </div>
+            ```
+        }
+        layout {
+            sequence: 10
+            slot: body
+        }
+        appearance {
+            template: @/standard
+        }
+    )
+    process ai_action (
+        name: AI_ACTION
+        type: executeCode
+        source {
+            plsqlCode:
+            ```plsql
+            declare
+              reply clob;
+            begin
+              reply := inv_data.inv_ai_console.graph_info(apex_application.g_x02);
+              apex_util.prn(reply, false);
+            end;
+            ```
+        }
+        execution {
+            sequence: 10
+            point: ajaxCallback
+        }
+    )
+)
